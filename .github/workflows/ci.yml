@@ -49,14 +49,18 @@ jobs:
           fi
 
       - name: Run unit & Robolectric tests
+        env:
+          GRADLE_OPTS: -Djava.awt.headless=true
         run: |
           if [ -x ./gradlew ]; then
-            ./gradlew :app:testDebugUnitTest --max-workers=2 --stacktrace
+            ./gradlew :app:testDebugUnitTest --max-workers=1 --stacktrace
           else
-            gradle :app:testDebugUnitTest --max-workers=2 --stacktrace
+            gradle :app:testDebugUnitTest --max-workers=1 --stacktrace
           fi
 
       - name: Assemble R8-minified Debug APK
+        env:
+          GRADLE_OPTS: -Djava.awt.headless=true
         run: |
           if [ -x ./gradlew ]; then
             ./gradlew :app:assembleDebug --stacktrace
