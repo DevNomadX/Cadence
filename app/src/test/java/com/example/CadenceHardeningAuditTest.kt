@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -11,7 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import coil.size.Precision
 import coil.size.Size as CoilSize
@@ -24,6 +33,7 @@ import com.example.playback.CadencePlaybackService
 import com.example.ui.ExpandableNowPlayingOverlay
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.buildArtworkImageRequest
+import com.example.ui.screens.AboutSubScreen
 import com.example.ui.theme.AppearanceMode
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.ExpressiveArtworkShape
@@ -214,5 +224,56 @@ class CadenceHardeningAuditTest {
         composeRule.runOnUiThread { triggerBack?.invoke() }
         composeRule.waitForIdle()
         assertEquals("Second Back press should reach underlying tab handler", 1, underlyingBackCount)
+    }
+
+    @Test
+    fun releaseMetadataAndOfflineManifest_enforceVersion100AndZeroInternetPermission() {
+        assertEquals(1, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        @Suppress("DEPRECATION")
+        val packageInfo = app.packageManager.getPackageInfo(
+            app.packageName,
+            PackageManager.GET_PERMISSIONS
+        )
+        val requestedPermissions = packageInfo.requestedPermissions?.toSet().orEmpty()
+        assertFalse(
+            "Merged manifest must never request android.permission.INTERNET",
+            Manifest.permission.INTERNET in requestedPermissions
+        )
+        assertTrue(Manifest.permission.FOREGROUND_SERVICE in requestedPermissions)
+        assertTrue(Manifest.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK in requestedPermissions)
+        assertTrue(Manifest.permission.READ_MEDIA_AUDIO in requestedPermissions)
+    }
+
+    @Test
+    fun aboutSubScreen_displaysVersion100AndGnuGplv3Notice() {
+        composeRule.setContent {
+            CadenceTheme {
+                AboutSubScreen(
+                    versionName = BuildConfig.VERSION_NAME,
+                    onClose = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("about_version_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("v1.0.0").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("about_subscreen_list")
+            .performScrollToNode(hasTestTag("about_licenses_row"))
+        composeRule.onNodeWithTag("about_source_code_row")
+            .assertIsDisplayed()
+            .assertTextContains("GNU GPLv3", substring = true)
+        composeRule.onNodeWithTag("about_licenses_row")
+            .assertIsDisplayed()
+            .performClick()
+
+        composeRule.onNodeWithTag("about_licenses_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_gplv3_notice")
+            .assertIsDisplayed()
+            .assertTextContains("GNU General Public License v3.0", substring = true)
+        composeRule.onNodeWithTag("about_licenses_close").performClick()
     }
 }

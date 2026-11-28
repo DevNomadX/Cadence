@@ -3,15 +3,21 @@
 # Preserve line numbers for clean crash stack traces
 -keepattributes SourceFile,LineNumberTable
 
-# Room entities, DAOs, and generated database implementation
+# Room entities, DAOs, migrations, and generated database implementation
 -keep class com.example.data.db.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.migration.Migration { *; }
+-dontwarn androidx.room.**
 
 # Media3 ExoPlayer & MediaSessionService components
 -keep class com.example.playback.CadencePlaybackService { *; }
 -keep class androidx.media3.** { *; }
 -dontwarn androidx.media3.**
 
-# DataStore, @Keep annotations & Kotlin Coroutines
+# DataStore Preferences, @Keep annotations & Kotlin Coroutines
+-keep class androidx.datastore.preferences.** { *; }
+-keep class androidx.datastore.core.** { *; }
+-dontwarn androidx.datastore.**
 -keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers class * {
     @androidx.annotation.Keep *;

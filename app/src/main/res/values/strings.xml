@@ -208,12 +208,13 @@
     <string name="about_engine_overline">Audio &amp; Engine</string>
     <string name="about_engine_title">Media3 &amp; Room Architecture</string>
     <string name="about_engine_desc">Gapless local decoding &amp; on-device mood engine</string>
-    <string name="about_source_overline">Source Code</string>
+    <string name="about_source_overline">Open-Source • GNU GPLv3</string>
     <string name="settings_about_source_title">GitHub Repository</string>
-    <string name="settings_about_source_desc">github.com/devnomadx/cadence</string>
+    <string name="settings_about_source_desc">Free &amp; open-source under GNU GPLv3 • github.com/devnomadx/cadence</string>
     <string name="about_licenses_overline">Open-Source Licenses</string>
-    <string name="settings_about_licenses_title">Third-Party Credits</string>
-    <string name="settings_about_licenses_desc">Jetpack Compose, Material 3, Media3, Coil, Room</string>
+    <string name="settings_about_licenses_title">Licenses &amp; Credits</string>
+    <string name="settings_about_licenses_desc">GNU GPLv3 • Jetpack Compose, Material 3, Media3, Coil, Room</string>
+    <string name="about_license_summary">Cadence is free, open-source software licensed under the GNU General Public License v3.0 (GPLv3).</string>
     <string name="action_close">Close</string>
     <string name="onboarding_step1_headline">Your Music, Purely Offline.</string>
     <string name="onboarding_step1_subtitle">Designed for private, effortless local listening.</string>

@@ -101,7 +101,7 @@ internal fun resolveAppVersionName(context: Context): String {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
         info.versionName?.trim().orEmpty()
-    }.getOrDefault("").ifEmpty { "1.0" }
+    }.getOrDefault("").ifEmpty { "1.0.0" }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -443,6 +443,13 @@ private fun AboutThirdPartyCreditsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.about_license_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("about_gplv3_notice")
+                )
                 AboutThirdPartyCredits.forEach { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
