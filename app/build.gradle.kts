@@ -86,12 +86,21 @@ android {
           "--add-opens=java.base/java.security=ALL-UNNAMED",
           "--add-opens=java.base/java.text=ALL-UNNAMED",
           "--add-opens=java.base/java.util=ALL-UNNAMED",
-          "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED"
+          "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+          "--add-exports=java.desktop/sun.awt=ALL-UNNAMED",
+          "--add-opens=java.desktop/sun.awt=ALL-UNNAMED"
         )
+        it.systemProperty("robolectric.graphicsMode", "NATIVE")
         it.systemProperty(
           "robolectric.dependency.repo.url",
           "https://maven-central.storage-download.googleapis.com/maven2"
         )
+        it.testLogging {
+          events("failed", "skipped")
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+          showStackTraces = true
+          showCauses = true
+        }
       }
     }
   }

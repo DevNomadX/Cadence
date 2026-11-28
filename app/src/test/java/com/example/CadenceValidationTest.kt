@@ -871,7 +871,11 @@ class CadenceValidationTest {
     @Test
     fun `ArtworkCacheManager caches valid images deduplicates and rejects corrupt bytes safely`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = ArtworkCacheManager(context)
+        val manager = ArtworkCacheManager(
+            context = context,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            computeDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
 
         assertNull(manager.cacheArtworkBytes(null))
         assertNull(manager.cacheArtworkBytes(ByteArray(0)))
@@ -897,7 +901,11 @@ class CadenceValidationTest {
     @Test
     fun `MediaItemMapper builds MediaItem with metadata and embeds disk-cached artwork bytes`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val cacheManager = ArtworkCacheManager(context)
+        val cacheManager = ArtworkCacheManager(
+            context = context,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            computeDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
         val mapper = MediaItemMapper(context)
 
         val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
