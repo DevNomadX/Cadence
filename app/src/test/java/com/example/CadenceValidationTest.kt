@@ -747,6 +747,7 @@ class CadenceValidationTest {
     fun `PreferencesRepository persists all theme audio library and performance settings`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = PreferencesRepository(context)
+        repo.clearAllForTesting()
 
         assertFalse(repo.isLegacyMigrationDone())
         assertFalse(repo.isLegacyMigrationDone())

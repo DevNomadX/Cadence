@@ -368,6 +368,15 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    internal suspend fun clearAllForTesting() {
+        context.cadenceDataStore.edit { it.clear() }
+        context.applicationContext
+            .getSharedPreferences(SYNC_THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
     companion object {
         const val DEFAULT_MIN_TRACK_DURATION_SEC = 60
         const val SYNC_THEME_PREFS_NAME = "cadence_theme_sync_prefs"

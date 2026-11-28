@@ -249,6 +249,7 @@ class AudioOutputAndEnhancerTest {
     fun preferencesRepository_persistsAcousticEnhanceDefaultFalse() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val repo = PreferencesRepository(app)
+        repo.clearAllForTesting()
 
         assertFalse(repo.audioSettingsFlow.first().acousticEnhanceEnabled)
 
