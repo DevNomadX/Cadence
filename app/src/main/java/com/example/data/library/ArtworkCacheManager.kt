@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.example.data.intelligence.LocalMoodAndAffinityEngine
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -22,11 +21,7 @@ data class CachedArtworkResult(
  * preventing large ByteArray allocations in RAM and enabling fast Coil caching.
  * Also extracts a compact dominant color ARGB on Dispatchers.Default for offline mood classification.
  */
-class ArtworkCacheManager(
-    context: Context,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
-) {
+class ArtworkCacheManager(context: Context) {
 
     private val appContext = context.applicationContext
     private val cacheDir: File by lazy {
@@ -36,7 +31,7 @@ class ArtworkCacheManager(
     suspend fun cacheArtworkBytes(bytes: ByteArray?): String? =
         cacheArtworkBytesWithColor(bytes).path
 
-    suspend fun cacheArtworkBytesWithColor(bytes: ByteArray?): CachedArtworkResult = withContext(ioDispatcher) {
+    suspend fun cacheArtworkBytesWithColor(bytes: ByteArray?): CachedArtworkResult = withContext(Dispatchers.IO) {
         if (bytes == null || bytes.isEmpty()) return@withContext CachedArtworkResult(null, 0)
 
         val dir = cacheDir
@@ -65,7 +60,7 @@ class ArtworkCacheManager(
 
         val tmpFile = File(cacheDir, "$key-${System.nanoTime()}.tmp")
         try {
-            val dominantColor = withContext(computeDispatcher) {
+            val dominantColor = withContext(Dispatchers.Default) {
                 LocalMoodAndAffinityEngine.extractDominantColorArgb(bitmap)
             }
             FileOutputStream(tmpFile).use { stream ->
@@ -92,7 +87,7 @@ class ArtworkCacheManager(
      * Decodes a tiny (<= 64px) sample of a cached file or content:// album-art URI on IO/Default
      * to extract its dominant color ARGB with minimal memory overhead.
      */
-    suspend fun extractDominantColorFromPath(artworkPath: String?): Int = withContext(ioDispatcher) {
+    suspend fun extractDominantColorFromPath(artworkPath: String?): Int = withContext(Dispatchers.IO) {
         if (artworkPath.isNullOrBlank()) return@withContext 0
         try {
             val bitmap: Bitmap? = if (artworkPath.startsWith("content://")) {
@@ -123,7 +118,7 @@ class ArtworkCacheManager(
             }
             if (bitmap == null) return@withContext 0
             try {
-                withContext(computeDispatcher) {
+                withContext(Dispatchers.Default) {
                     LocalMoodAndAffinityEngine.extractDominantColorArgb(bitmap)
                 }
             } finally {

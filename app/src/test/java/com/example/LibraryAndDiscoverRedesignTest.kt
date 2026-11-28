@@ -621,8 +621,8 @@ class LibraryAndDiscoverRedesignTest {
             middleColumnWidth >= 160f
         )
         assertTrue(
-            "Available artist budget (${availableArtistBudget}dp) after duration & HI-FI must be >= 96dp on 360dp screen",
-            availableArtistBudget >= 96f
+            "Available artist budget (${availableArtistBudget}dp) after duration & HI-FI must be >= 100dp on 360dp screen",
+            availableArtistBudget >= 100f
         )
         assertTrue(
             "Title right (${titleBounds.right.value}) must stay inside row bounds (${rowBounds.right.value})",

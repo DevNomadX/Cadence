@@ -38,9 +38,6 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.theme.AppearanceMode
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.ExpressivePalette
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -67,7 +64,6 @@ class OnboardingFlowTest {
     private lateinit var app: Application
     private lateinit var db: CadenceDatabase
     private lateinit var prefs: PreferencesRepository
-    private val activeViewModels = mutableListOf<PlayerViewModel>()
 
     @Before
     fun setUp() {
@@ -91,27 +87,7 @@ class OnboardingFlowTest {
 
     @After
     fun tearDown() {
-        runBlocking {
-            for (vm in activeViewModels) {
-                vm.clearAndJoinForTest()
-            }
-            activeViewModels.clear()
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
         db.close()
-    }
-
-    private fun createTrackedViewModel(libraryRepo: LibraryRepository): PlayerViewModel {
-        return PlayerViewModel.createForTesting(app, prefs, libraryRepo).also {
-            activeViewModels += it
-        }
-    }
-
-    private suspend fun PlayerViewModel.clearAndJoinForTest() {
-        viewModelScope.coroutineContext[Job]?.cancelAndJoin()
-        val method = PlayerViewModel::class.java.getDeclaredMethod("onCleared")
-        method.isAccessible = true
-        method.invoke(this)
     }
 
     private fun SemanticsNodeInteraction.assertSingleLineUnclipped(label: String) {
@@ -129,7 +105,7 @@ class OnboardingFlowTest {
     @Test
     fun `fresh install launches Step 1 navigates Steps 1 to 2 to 3 unclipped at 360dp applies live theme and enters HomeScreen`() {
         val libraryRepo = LibraryRepository(app, prefs, db)
-        val viewModel = createTrackedViewModel(libraryRepo)
+        val viewModel = PlayerViewModel.createForTesting(app, prefs, libraryRepo)
 
         composeRule.setContent {
             Box(
@@ -370,7 +346,7 @@ class OnboardingFlowTest {
         }
 
         val libraryRepo = LibraryRepository(app, prefs, db)
-        val viewModel = createTrackedViewModel(libraryRepo)
+        val viewModel = PlayerViewModel.createForTesting(app, prefs, libraryRepo)
 
         composeRule.setContent {
             CadenceApp(viewModel = viewModel)
@@ -400,7 +376,7 @@ class OnboardingFlowTest {
         }
 
         val libraryRepo = LibraryRepository(app, prefs, db)
-        val viewModel = createTrackedViewModel(libraryRepo)
+        val viewModel = PlayerViewModel.createForTesting(app, prefs, libraryRepo)
 
         composeRule.setContent {
             CadenceApp(viewModel = viewModel)

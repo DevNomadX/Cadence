@@ -747,7 +747,6 @@ class CadenceValidationTest {
     fun `PreferencesRepository persists all theme audio library and performance settings`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = PreferencesRepository(context)
-        repo.clearAllForTesting()
 
         assertFalse(repo.isLegacyMigrationDone())
         assertFalse(repo.isLegacyMigrationDone())
@@ -872,11 +871,7 @@ class CadenceValidationTest {
     @Test
     fun `ArtworkCacheManager caches valid images deduplicates and rejects corrupt bytes safely`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = ArtworkCacheManager(
-            context = context,
-            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
-            computeDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
-        )
+        val manager = ArtworkCacheManager(context)
 
         assertNull(manager.cacheArtworkBytes(null))
         assertNull(manager.cacheArtworkBytes(ByteArray(0)))
@@ -902,11 +897,7 @@ class CadenceValidationTest {
     @Test
     fun `MediaItemMapper builds MediaItem with metadata and embeds disk-cached artwork bytes`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val cacheManager = ArtworkCacheManager(
-            context = context,
-            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
-            computeDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
-        )
+        val cacheManager = ArtworkCacheManager(context)
         val mapper = MediaItemMapper(context)
 
         val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
