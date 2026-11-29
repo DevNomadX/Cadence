@@ -82,7 +82,7 @@ jobs:
           allprojects {
             tasks.withType(Test).configureEach {
               testLogging {
-                events "passed", "skipped", "failed"
+                events "started", "passed", "skipped", "failed"
                 exceptionFormat "short"
                 showCauses true
                 showExceptions true

@@ -43,6 +43,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,9 +92,12 @@ class OnboardingFlowTest {
 
     @After
     fun tearDown() {
+        composeRule.mainClock.autoAdvance = true
         runBlocking {
             for (vm in activeViewModels) {
-                vm.clearAndJoinForTest()
+                withTimeoutOrNull(3_000L) {
+                    vm.clearAndJoinForTest()
+                }
             }
             activeViewModels.clear()
         }
@@ -143,6 +147,7 @@ class OnboardingFlowTest {
 
         // Wait for startup upgrade-safe check to resolve into Onboarding Step 1
         composeRule.waitUntil(timeoutMillis = 5_000L) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             composeRule.onAllNodesWithTag("onboarding_step_1").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
@@ -226,11 +231,24 @@ class OnboardingFlowTest {
         composeRule.onNodeWithTag("onboarding_folder_mode_all").assertIsDisplayed()
         composeRule.onNodeWithTag("onboarding_folder_mode_specific").assertIsDisplayed()
 
-        // Complete onboarding -> transitions cleanly to HomeScreen
-        composeRule.onNodeWithTag("onboarding_start_listening_button").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onAllNodesWithTag("cadence_floating_root").fetchSemanticsNodes().isNotEmpty()
+        // Complete onboarding -> transitions cleanly to HomeScreen.
+        // Select specific-folders mode (with no folders added) and pause Compose autoAdvance during
+        // transition so ScanningOverlay's rememberInfiniteTransition animations cannot race waitForIdle().
+        composeRule.onNodeWithTag("onboarding_folder_mode_specific").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag("onboarding_start_listening_button").performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000L) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodesWithTag("cadence_floating_root").fetchSemanticsNodes().isNotEmpty() &&
+                    !viewModel.scanState.value.isScanning &&
+                    PreferencesRepository.readStartupUserProfileSnapshot(app).hasCompletedOnboarding
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
 
@@ -407,6 +425,7 @@ class OnboardingFlowTest {
         }
 
         composeRule.waitUntil(timeoutMillis = 5_000L) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             composeRule.onAllNodesWithTag("cadence_floating_root").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
