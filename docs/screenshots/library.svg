@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 680" width="320" height="680" role="img" aria-label="Cadence Local Library UI preview">
+  <defs>
+    <linearGradient id="libBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E121A"/>
+      <stop offset="100%" stop-color="#160E13"/>
+    </linearGradient>
+    <linearGradient id="libScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#160E13" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#160E13" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="thumb1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF9E80"/>
+      <stop offset="100%" stop-color="#820846"/>
+    </linearGradient>
+    <linearGradient id="thumb2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+    <linearGradient id="thumb3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5CD685"/>
+      <stop offset="100%" stop-color="#14532D"/>
+    </linearGradient>
+    <clipPath id="phoneClipLib">
+      <rect x="8" y="8" width="304" height="664" rx="34"/>
+    </clipPath>
+  </defs>
+
+  <!-- Device Frame -->
+  <rect x="2" y="2" width="316" height="676" rx="40" fill="#0E0A0D" stroke="#4D3D45" stroke-width="2"/>
+
+  <g clip-path="url(#phoneClipLib)">
+    <rect x="8" y="8" width="304" height="664" fill="url(#libBg)"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="31" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">9:41</text>
+    <circle cx="160" cy="27" r="5" fill="#080608"/>
+    <g transform="translate(248, 22)" fill="#F0DFE6">
+      <rect x="0" y="5" width="2.5" height="4" rx="1"/>
+      <rect x="4" y="3" width="2.5" height="6" rx="1"/>
+      <rect x="8" y="1" width="2.5" height="8" rx="1"/>
+      <rect x="16" y="1" width="18" height="8" rx="2.5" fill="none" stroke="#F0DFE6" stroke-width="1.2"/>
+      <rect x="18" y="3" width="12" height="4" rx="1" fill="#FFB0CE"/>
+    </g>
+
+    <!-- LibraryEditorialHeader: "Your Music" + "Your library, your vibe." -->
+    <g transform="translate(22, 50)">
+      <text x="0" y="23" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="23" font-weight="800" letter-spacing="-0.5">
+        <tspan fill="#F0DFE6">Your </tspan><tspan fill="#FFB0CE">Music</tspan>
+      </text>
+      <text x="0" y="40" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">Your library, your vibe.</text>
+      <circle cx="256" cy="21" r="18" fill="#33272E" stroke="#524249" stroke-opacity="0.5" stroke-width="1"/>
+      <circle cx="256" cy="21" r="3.2" fill="none" stroke="#F0DFE6" stroke-width="1.7"/>
+      <circle cx="256" cy="21" r="6.8" fill="none" stroke="#F0DFE6" stroke-width="1.6" stroke-dasharray="2.4 2.9"/>
+    </g>
+
+    <!-- Persistent Search Bar (LibraryPersistentSearchBar) -->
+    <g transform="translate(22, 102)">
+      <rect x="0" y="0" width="276" height="40" rx="20" fill="#33272E" stroke="#524249" stroke-opacity="0.5" stroke-width="1"/>
+      <circle cx="22" cy="19" r="5.5" fill="none" stroke="#D7C0C9" stroke-width="1.7"/>
+      <line x1="26.2" y1="23.2" x2="29.8" y2="26.8" stroke="#D7C0C9" stroke-width="1.7" stroke-linecap="round"/>
+      <text x="39" y="24" fill="#D7C0C9" fill-opacity="0.82" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5">Search songs, albums, artists…</text>
+    </g>
+
+    <!-- Library Bento Hub Grid (2x3 Compact Cards) -->
+    <g transform="translate(22, 154)">
+      <!-- Row 1 -->
+      <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+      <rect x="10" y="13" width="32" height="32" rx="11" fill="#820846"/>
+      <path d="M 26,33.5 C 26,33.5 20.5,30 20.5,26.5 C 20.5,24.7 22,23.5 23.6,23.5 C 24.8,23.5 25.5,24.2 26,25 C 26.5,24.2 27.2,23.5 28.4,23.5 C 30,23.5 31.5,24.7 31.5,26.5 C 31.5,30 26,33.5 26,33.5 Z" fill="#FFD8E6"/>
+      <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Liked Songs</text>
+      <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">48 liked</text>
+
+      <g transform="translate(142, 0)">
+        <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+        <rect x="10" y="13" width="32" height="32" rx="11" fill="#5B3E4A"/>
+        <line x1="19" y1="25" x2="33" y2="25" stroke="#FCD9E7" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="19" y1="29.5" x2="33" y2="29.5" stroke="#FCD9E7" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="19" y1="34" x2="28" y2="34" stroke="#FCD9E7" stroke-width="1.8" stroke-linecap="round"/>
+        <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Playlists</text>
+        <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">6 playlists</text>
+      </g>
+
+      <!-- Row 2 -->
+      <g transform="translate(0, 66)">
+        <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+        <rect x="10" y="13" width="32" height="32" rx="11" fill="#6E3354"/>
+        <circle cx="26" cy="29" r="7.5" fill="none" stroke="#FFD8EC" stroke-width="1.8"/>
+        <circle cx="26" cy="29" r="2.2" fill="#FFD8EC"/>
+        <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Albums</text>
+        <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">34 albums</text>
+
+        <g transform="translate(142, 0)">
+          <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+          <rect x="10" y="13" width="32" height="32" rx="11" fill="#5B3E4A"/>
+          <circle cx="26" cy="25.5" r="3.8" fill="#FCD9E7"/>
+          <path d="M 19.5,35 C 19.5,31.5 22.5,30 26,30 C 29.5,30 32.5,31.5 32.5,35" fill="#FCD9E7"/>
+          <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Artists</text>
+          <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">22 artists</text>
+        </g>
+      </g>
+
+      <!-- Row 3 -->
+      <g transform="translate(0, 132)">
+        <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+        <rect x="10" y="13" width="32" height="32" rx="11" fill="#820846"/>
+        <path d="M 19,24 H 24 L 26,26 H 33 V 34 H 19 Z" fill="#FFD8E6"/>
+        <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Folders</text>
+        <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">4 folders</text>
+
+        <g transform="translate(142, 0)">
+          <rect x="0" y="0" width="134" height="58" rx="18" fill="#22181E" stroke="#524249" stroke-opacity="0.45" stroke-width="1"/>
+          <rect x="10" y="13" width="32" height="32" rx="11" fill="#6E3354"/>
+          <circle cx="26" cy="29" r="7" fill="none" stroke="#FFD8EC" stroke-width="1.7"/>
+          <path d="M 26,25.5 V 29.2 L 29,31" fill="none" stroke="#FFD8EC" stroke-width="1.7" stroke-linecap="round"/>
+          <text x="50" y="27" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Recent</text>
+          <text x="50" y="41" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5">Pick up fast</text>
+        </g>
+      </g>
+    </g>
+
+    <!-- Mood Filter Chips -->
+    <g transform="translate(22, 358)">
+      <rect x="0" y="0" width="44" height="26" rx="13" fill="#FFB0CE"/>
+      <text x="22" y="16.5" text-anchor="middle" fill="#620033" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700">All</text>
+
+      <rect x="52" y="0" width="76" height="26" rx="13" fill="#281D24" stroke="#524249" stroke-width="1"/>
+      <text x="90" y="16.5" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600">Late Night</text>
+
+      <rect x="136" y="0" width="68" height="26" rx="13" fill="#281D24" stroke="#524249" stroke-width="1"/>
+      <text x="170" y="16.5" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600">Acoustic</text>
+
+      <rect x="212" y="0" width="66" height="26" rx="13" fill="#281D24" stroke="#524249" stroke-width="1"/>
+      <text x="245" y="16.5" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="600">Lossless</text>
+    </g>
+
+    <!-- Track List Rows -->
+    <g transform="translate(22, 398)">
+      <!-- Track 1 (currently playing highlight) -->
+      <rect x="0" y="0" width="276" height="54" rx="16" fill="#820846" fill-opacity="0.34" stroke="#FFB0CE" stroke-opacity="0.25" stroke-width="1"/>
+      <rect x="8" y="8" width="38" height="38" rx="11" fill="url(#thumb1)"/>
+      <text x="56" y="24" fill="#FFD8E6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">Midnight Echoes</text>
+      <text x="56" y="39" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10">Solstice Trio · FLAC</text>
+      <text x="262" y="30" text-anchor="end" fill="#FFB0CE" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="700">4:18</text>
+
+      <!-- Track 2 -->
+      <g transform="translate(0, 62)">
+        <rect x="8" y="6" width="38" height="38" rx="11" fill="url(#thumb2)"/>
+        <text x="56" y="22" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">Velvet Horizon</text>
+        <text x="56" y="37" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10">Lumen Drift · 24-bit WAV</text>
+        <text x="262" y="28" text-anchor="end" fill="#D7C0C9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">3:54</text>
+      </g>
+
+      <!-- Track 3 -->
+      <g transform="translate(0, 118)">
+        <rect x="8" y="6" width="38" height="38" rx="11" fill="url(#thumb3)"/>
+        <text x="56" y="22" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700">Static Bloom</text>
+        <text x="56" y="37" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10">Nora Vance · ALAC</text>
+        <text x="262" y="28" text-anchor="end" fill="#D7C0C9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">5:06</text>
+      </g>
+    </g>
+
+    <!-- Bottom Gradient Scrim -->
+    <rect x="8" y="556" width="304" height="116" fill="url(#libScrim)"/>
+
+    <!-- Floating Expressive Navigation Dock (Library active expanded pill) -->
+    <g transform="translate(51, 592)">
+      <rect x="0" y="0" width="218" height="54" rx="27" fill="#33272E" stroke="#524249" stroke-width="1"/>
+      <!-- Inactive Home -->
+      <circle cx="27" cy="27" r="21" fill="#281D24"/>
+      <path d="M 27,21 L 20.5,26.5 V 33.5 H 24.8 V 29.5 H 29.2 V 33.5 H 33.5 V 26.5 Z" fill="none" stroke="#D7C0C9" stroke-width="1.6" stroke-linejoin="round"/>
+
+      <!-- Active Tab: Library -->
+      <rect x="54" y="6" width="110" height="42" rx="21" fill="#820846"/>
+      <rect x="70" y="20" width="11" height="11" rx="2.5" fill="#FFD8E6"/>
+      <path d="M 73.5,34 H 83.5 V 24" fill="none" stroke="#FFD8E6" stroke-width="1.7" stroke-linecap="round"/>
+      <text x="93" y="31.5" fill="#FFD8E6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700">Library</text>
+
+      <!-- Inactive Discover -->
+      <circle cx="191" cy="27" r="21" fill="#281D24"/>
+      <path d="M 191,19 L 193,25 L 199,27 L 193,29 L 191,35 L 189,29 L 183,27 L 189,25 Z" fill="none" stroke="#D7C0C9" stroke-width="1.6" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Gesture Pill -->
+    <rect x="118" y="658" width="84" height="4" rx="2" fill="#D7C0C9" fill-opacity="0.4"/>
+  </g>
+</svg>

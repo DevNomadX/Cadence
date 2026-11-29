@@ -1,102 +1,176 @@
-# Cadence
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Cadence — Your music. Your mood. Your rhythm." width="100%" />
+</p>
 
-**An offline-first, Material 3 Expressive local music player for Android.**
+<p align="center">
+  <strong>Your music. Your mood. Your rhythm.</strong><br />
+  Cadence is an expressive, offline-first Android music player built around your local music library, album artwork, and a listening experience that feels personal.
+</p>
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Android API](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84.svg)](https://developer.android.com)
-[![Offline First](https://img.shields.io/badge/Network-Zero%20Internet%20Permission-2E7D32.svg)](app/src/main/AndroidManifest.xml)
+<p align="center">
+  <a href="https://github.com/DevNomadX/Cadence/releases/latest"><img src="https://img.shields.io/github/v/release/DevNomadX/Cadence?display_name=tag&color=E35D3C&label=Release" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-4F5D75" alt="License: GPL-3.0" /></a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?logo=android&logoColor=white" alt="Android 7.0+ (API 24)" />
+  <img src="https://img.shields.io/badge/Kotlin-Compose%20%7C%20M3-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
+  <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/Network-Zero%20Internet%20Permission-2E7D32" alt="Zero Internet Permission" /></a>
+</p>
 
-Cadence is crafted for private, high-fidelity local music listening with zero internet access, zero telemetry, and smooth performance even on 4 GB RAM Android devices.
+<p align="center">
+  <a href="https://github.com/DevNomadX/Cadence/releases/latest"><strong>Download Latest Release</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/DevNomadX/Cadence/releases">All Releases</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/DevNomadX/Cadence">Source Code</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/DevNomadX/Cadence/issues">Report an Issue</a>
+</p>
 
 ---
 
-## Core Features
+## Download
 
-- **100% Offline & Privacy-First:** `android.permission.INTERNET` is explicitly stripped at manifest merge time (`tools:node="remove"`) with `usesCleartextTraffic="false"`. No accounts, no ads, no analytics, and no background network calls.
-- **Material 3 Expressive Design System:**
-  - **10 Expressive Color Palettes** (Dynamic System Material You + 9 curated dual-accent & tonal palettes across Light and Dark modes) with **4 custom artwork shapes** (`Scallop`, `Squircle`, `Clover`, `Arch`).
-  - **Edge-to-Edge Shared Ambient Gradients** behind a collapsing-pill floating bottom navigation bar and floating Mini-Player.
-  - **Split-Row Hero Now Playing Card** on Home and an expanded **Now Playing** sheet featuring an animated wavy progress scrubber with a smooth-breathing, edgeless thumb bloom during active playback.
-- **3-Step First-Launch Onboarding:** Introduces Cadence's offline-first architecture, lets you preview palettes live, and sets up audio/notification permissions and folder scoping cleanly.
-- **On-Device Music Intelligence (`RecommendationCore`):** Deterministic, 100% local scoring engine powering **Daily Picks**, **For This Moment** time-of-day routine mixes (with distinct mood/tempo weighting and cross-card lead-track diversity), **Mood Playlists**, and **Listening Insights** — persisted per-day in Room.
-- **Gapless Media3 Playback Engine:** Built on AndroidX Media3 (`ExoPlayer` + `MediaSessionService`) with gapless transitions, crossfade, **Acoustic Enhance**, playback speed, sleep timer, synchronized `.lrc` & embedded lyrics support, headphone-disconnect auto-pause, and configurable Audio Focus policies (`Duck`, `Pause`, `Ignore`).
-- **Folder-Scoped Local Scanning:** Scan all device music folders or restrict scanning strictly to user-picked folders with atomic Room database commits and short-clip filtering.
-- **Low-RAM & R8 Optimized:** Pre-composited opaque tonal surfaces (`Color.opaqueOver`), zero `Modifier.blur()`, `@Immutable` state containers, isolated playback progress `StateFlow`, `Precision.INEXACT` Coil thumbnail decoding, and full R8 code & resource shrinking.
+Grab the latest signed APK directly from GitHub Releases—no app store or account required.
+
+- **[Download Latest Release](https://github.com/DevNomadX/Cadence/releases/latest)** — Signed release APK (`Cadence-<tag>-release.apk`) and matching `.sha256` checksum
+- **[View All Releases](https://github.com/DevNomadX/Cadence/releases)** — Release history and changelogs
+- **[Browse Source Code](https://github.com/DevNomadX/Cadence)** — Full GPL-3.0 Kotlin & Jetpack Compose source
+
+> **Automatic Updates with Obtainium:** Paste `https://github.com/DevNomadX/Cadence` into [Obtainium](https://github.com/ImranR98/Obtainium) using the **GitHub** source to track and install new signed releases automatically.
 
 ---
 
-## Tech Stack
+## Screenshots
 
-| Layer | Technology |
-| --- | --- |
-| Language | Kotlin |
-| UI & Design | Jetpack Compose, Material 3, Custom Canvas & Shapes |
-| Audio Playback | AndroidX Media3 (`ExoPlayer`, `MediaSessionService`) |
-| Persistence | AndroidX Room (with KSP) & DataStore Preferences |
-| Image Loading | Coil Compose (local content URI & embedded artwork decoding) |
-| Testing | JUnit 4, Kotlin Coroutines Test, Compose UI Test, Robolectric |
+<p align="center">
+  <img src="docs/screenshots/setup.svg" alt="Cadence Setup and Onboarding preview" width="210" />
+  <img src="docs/screenshots/home.svg" alt="Cadence Home screen preview" width="210" />
+  <img src="docs/screenshots/now-playing.svg" alt="Cadence Now Playing screen preview" width="210" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/discover.svg" alt="Cadence Discover and Daily Picks preview" width="210" />
+  <img src="docs/screenshots/library.svg" alt="Cadence Local Library preview" width="210" />
+  <img src="docs/screenshots/themes.svg" alt="Cadence Themes and Material 3 Expressive palettes preview" width="210" />
+</p>
+
+<p align="center">
+  <sub><em>Setup · Home · Now Playing · Discover · Library · Themes — UI preview graphics, actual device screenshots coming soon.</em></sub>
+</p>
+
+---
+
+## Features
+
+### Listening Experience
+- **Gapless local playback** powered by AndroidX Media3 (`ExoPlayer` & `MediaSessionService`) with lock-screen and notification controls.
+- **Expressive Now Playing view** with shaped album artwork, an animated wavy progress scrubber, and a floating mini-player with swipe gestures.
+- **Full queue management** — reorder upcoming tracks, play next, add to queue, or save the active queue as a playlist.
+- **Headphone disconnect auto-pause** and an in-app **Audio Output** route sheet.
+
+### Your Music Library
+- **Editorial library hub** with dedicated views for Songs, Albums, Artists, Folders, Genres, Playlists, Favorites, Recently Played, Recently Added, and Most Played.
+- **Folder-scoped scanning** — index all device music folders or restrict scanning strictly to folders you choose, with short-clip duration filtering.
+- **Fast local search, sorting & filters** — sort by Title A–Z, Artist, Date Added, Duration, or Most Played, and filter by local mood tags.
+
+### Personal Discovery (100% On-Device)
+- **Daily Picks** — deterministic daily track selections shaped by your local library and listening history, persisted locally in Room.
+- **For This Moment** — time-of-day routine mixes (such as *Late-Night Wind Down*) tuned to local tempo, energy, and mood signals.
+- **Mood Playlists & Smart Mix** — browse *Late Night*, *Acoustic*, *Soulful*, *Upbeat*, and *Lossless Hi-Fi* mixes, or tune a mix around a seed track.
+- **Listening Insights** — local-only listening stats computed directly from your device library.
+
+### Audio & Customization
+- **Hi-Res, Lossless & Hi-Fi badges** — automatically identifies lossless formats (`FLAC`, `WAV`, `ALAC`, `AIFF`, `APE`, `DSD`, `PCM`, `WV`, `TTA`), high-resolution audio (`>= 24-bit` or `> 48 kHz`), and high-bitrate (`>= 320 kbps`) files.
+- **Playback tuning** — **Acoustic Enhance** (32-bit float PCM audio sink with dynamics/EQ processing), playback speed control, crossfade duration, sleep timer (`5 min`, `15 min`, `30 min`, or `End of track`), and configurable Audio Focus behavior (`Duck`, `Pause`, or `Mix`).
+- **10 Material 3 Expressive themes** — System dynamic wallpaper colors (Android 12+) plus *Berry Velvet*, *Matcha Grove*, *Cobalt Pulse*, *Citrus Pop*, *Arctic Cyan*, *Peach Blossom*, *Wisteria Mist*, *Spearmint Fizz*, and *Obsidian Mono* across Light, Dark, and Auto modes.
+- **4 custom artwork shapes & low-RAM polish** — choose `Scallop`, `Squircle`, `Clover`, or `Arch`, toggle the Ambient Aura backdrop or wavy scrubber, and enable *Reduce Animations* for smooth performance on 4 GB RAM devices.
+
+### Lyrics
+- **Local `.lrc` synchronization** — automatically loads sidecar `.lrc` files matching your audio tracks with timed line highlighting.
+- **Embedded lyrics tags** — reads embedded lyrics directly from audio files (ID3v2 `USLT`, Vorbis `LYRICS`/`UNSYNCEDLYRICS`, and MP4 `©lyr`).
+
+---
+
+## Privacy First
+
+Cadence is built so your music collection never leaves your phone.
+
+- **Zero internet permission:** `android.permission.INTERNET` is explicitly removed at manifest merge time (`tools:node="remove"`) in [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml), and cleartext traffic is disabled (`android:usesCleartextTraffic="false"`).
+- **100% offline-first:** Playback, library scanning, lyrics lookup, and music recommendations run entirely on-device using local storage.
+- **No accounts, no ads, no telemetry:** No sign-in walls, no third-party analytics SDKs, and no cloud sync dependencies.
 
 ---
 
 ## Installation
 
-### GitHub Releases
-1. Open the [**Releases**](https://github.com/devnomadx/cadence/releases) page.
-2. Download the latest `Cadence-v*.apk` (and optional `.sha256` checksum file).
-3. Verify the checksum if desired and install the APK on your Android device (Android 7.0 / API 24+).
+### Install from GitHub Releases
+1. Open the **[latest GitHub release](https://github.com/DevNomadX/Cadence/releases/latest)**.
+2. Download the release APK (`Cadence-<tag>-release.apk`) and, optionally, the matching `.sha256` checksum file.
+3. Open the downloaded `.apk` file on your Android device (Android 7.0 / API 24 or higher).
+4. If prompted by Android, allow installing apps from your browser or file manager.
+5. Tap **Install** and launch **Cadence**.
 
-### Automatic Updates via Obtainium
-You can track and install Cadence updates automatically using [**Obtainium**](https://github.com/ImranR98/Obtainium):
+### Build from Source
 
-1. Open **Obtainium** → tap **Add App**.
-2. Paste the repository URL:
-   ```text
-   https://github.com/devnomadx/cadence
-   ```
-3. Keep the source set to **GitHub** (APK asset matching `Cadence-v*.apk`).
-4. Tap **Add** — Obtainium will verify and install new tagged releases directly from GitHub Releases.
-
----
-
-## Building from Source
-
-### Prerequisites
-- **JDK 21** (Temurin or OpenJDK 21 — required for Android SDK 36 Robolectric tests)
+**Prerequisites:**
+- **JDK 21** (Temurin or OpenJDK 21)
 - **Android SDK** with Platform 36 (`compileSdk = 36`, minor API level 1)
-- **Gradle 9.3.1** (or Gradle wrapper if generated locally)
-
-### Run Unit & Robolectric Tests
-```bash
-gradle :app:testDebugUnitTest
-```
-*(Or `./gradlew :app:testDebugUnitTest` if using the Gradle wrapper.)*
-
-### Build Release APK
-Release builds enable R8 minification (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`). Configure signing via environment variables (matching `app/build.gradle.kts`, `keyAlias = "upload"`):
 
 ```bash
-export KEYSTORE_PATH=/path/to/your-release.jks
-export STORE_PASSWORD="your-keystore-password"
-export KEY_PASSWORD="your-key-password"
-
-gradle :app:assembleRelease
+git clone https://github.com/DevNomadX/Cadence.git
+cd Cadence
 ```
 
-The signed release APK is output to:
-```text
-app/build/outputs/apk/release/app-release.apk
+**Run unit tests:**
+```bash
+./gradlew testDebugUnitTest
 ```
 
-### GitHub Actions Release Signing Secrets
-The auto-release workflow (`.github/workflows/release.yml`) triggers on version tags (`v*`) and reads the following optional repository secrets:
-- `SIGNING_KEY` — Base64-encoded JKS keystore containing the `upload` key alias
-- `KEYSTORE_PASSWORD` (or `STORE_PASSWORD`) — Keystore password
-- `KEY_PASSWORD` — Key password
+**Build the Debug APK:**
+```bash
+./gradlew assembleDebug
+```
+Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-If `SIGNING_KEY` is not yet configured, the workflow falls back cleanly to an ephemeral keystore so CI tag builds still succeed.
+**Build a signed Release APK** (R8 minification and resource shrinking enabled; `app/build.gradle.kts` reads `KEYSTORE_PATH`, `STORE_PASSWORD`, and `KEY_PASSWORD` for key alias `upload`):
+```bash
+KEYSTORE_PATH=/path/to/your-keystore.jks \
+STORE_PASSWORD="your-store-password" \
+KEY_PASSWORD="your-key-password" \
+./gradlew assembleRelease
+```
+Output: `app/build/outputs/apk/release/app-release.apk`
 
 ---
 
-## License
+## Project Information
 
-Cadence is free, open-source software licensed under the **GNU General Public License v3.0 (GPLv3)**. See [LICENSE](LICENSE) for full terms.
+| | |
+| --- | --- |
+| **Version** | `1.0.0` |
+| **Minimum Android** | Android 7.0 Nougat (API 24) |
+| **Target / Compile SDK** | Android API 36 |
+| **Language & UI** | Kotlin, Jetpack Compose, Material 3 |
+| **Core Architecture** | AndroidX Media3 (`ExoPlayer` & `MediaSessionService`), Room (KSP), DataStore Preferences, Coil |
+| **License** | [GNU General Public License v3.0](LICENSE) |
+| **Repository** | [github.com/DevNomadX/Cadence](https://github.com/DevNomadX/Cadence) |
+| **Latest Release** | [github.com/DevNomadX/Cadence/releases/latest](https://github.com/DevNomadX/Cadence/releases/latest) |
+
+---
+
+## Contributing
+
+Contributions and feedback are always welcome:
+
+- **Bug reports & device testing:** Found an issue on your Android version or audio hardware? Open an issue on [GitHub Issues](https://github.com/DevNomadX/Cadence/issues).
+- **Feature ideas & UI feedback:** Share suggestions for playback controls, library workflows, or Material 3 Expressive refinements via [Issues](https://github.com/DevNomadX/Cadence/issues).
+- **Code contributions:** Fork the repository, create a focused branch, run `./gradlew testDebugUnitTest`, and open a [Pull Request](https://github.com/DevNomadX/Cadence/pulls).
+
+If Cadence makes offline listening more enjoyable for you, consider giving the repository a star on GitHub.
+
+---
+
+## License & Acknowledgments
+
+Cadence is free, open-source software licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
+
+Built with open-source libraries from the Android ecosystem, including **Jetpack Compose**, **Material 3**, **AndroidX Media3**, **Room**, **DataStore**, **Coil**, and **Kotlin Coroutines**.

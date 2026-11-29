@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 680" width="320" height="680" role="img" aria-label="Cadence Appearance and Theme customization UI preview">
+  <defs>
+    <linearGradient id="themeBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E121A"/>
+      <stop offset="100%" stop-color="#160E13"/>
+    </linearGradient>
+    <linearGradient id="liveCardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5B1438"/>
+      <stop offset="100%" stop-color="#2D1B26"/>
+    </linearGradient>
+    <linearGradient id="previewArt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFB0CE"/>
+      <stop offset="55%" stop-color="#A0245D"/>
+      <stop offset="100%" stop-color="#3D001E"/>
+    </linearGradient>
+    <clipPath id="phoneClipThemes">
+      <rect x="8" y="8" width="304" height="664" rx="34"/>
+    </clipPath>
+  </defs>
+
+  <!-- Device Frame -->
+  <rect x="2" y="2" width="316" height="676" rx="40" fill="#0E0A0D" stroke="#4D3D45" stroke-width="2"/>
+
+  <g clip-path="url(#phoneClipThemes)">
+    <rect x="8" y="8" width="304" height="664" fill="url(#themeBg)"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="31" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">9:41</text>
+    <circle cx="160" cy="27" r="5" fill="#080608"/>
+    <g transform="translate(248, 22)" fill="#F0DFE6">
+      <rect x="0" y="5" width="2.5" height="4" rx="1"/>
+      <rect x="4" y="3" width="2.5" height="6" rx="1"/>
+      <rect x="8" y="1" width="2.5" height="8" rx="1"/>
+      <rect x="16" y="1" width="18" height="8" rx="2.5" fill="none" stroke="#F0DFE6" stroke-width="1.2"/>
+      <rect x="18" y="3" width="12" height="4" rx="1" fill="#FFB0CE"/>
+    </g>
+
+    <!-- TopAppBar: Back button + "Appearance & Theme" -->
+    <g transform="translate(20, 48)">
+      <circle cx="18" cy="18" r="18" fill="#33272E"/>
+      <path d="M 22,18 H 14 M 18,13.5 L 13.5,18 L 18,22.5" fill="none" stroke="#F0DFE6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="48" y="23.5" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800">Appearance &amp; Theme</text>
+    </g>
+
+    <!-- ExpressiveLivePreviewCard -->
+    <g transform="translate(20, 98)">
+      <rect x="0" y="0" width="280" height="88" rx="22" fill="url(#liveCardGrad)" stroke="#FFB0CE" stroke-opacity="0.30" stroke-width="1"/>
+      <rect x="14" y="16" width="56" height="56" rx="18" fill="url(#previewArt)"/>
+      <circle cx="42" cy="44" r="10" fill="none" stroke="#FFD8E6" stroke-width="1.8"/>
+      <circle cx="42" cy="44" r="3" fill="#FFD8E6"/>
+
+      <text x="82" y="33" fill="#FFD8E6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="800">Berry Velvet · Dark</text>
+      <text x="82" y="49" fill="#FFD8E6" fill-opacity="0.78" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.2">Plum rose &amp; blush · Scallop</text>
+
+      <!-- Mini wavy preview line -->
+      <path d="M 82,66 Q 90,61 98,66 T 114,66 T 130,66 T 146,66 T 162,66 T 178,66" fill="none" stroke="#FFB0CE" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="184" y1="66" x2="220" y2="66" stroke="#FFD8E6" stroke-opacity="0.28" stroke-width="2.5" stroke-linecap="round"/>
+
+      <!-- Mini play pill -->
+      <rect x="234" y="26" width="34" height="34" rx="11" fill="#FFB0CE"/>
+      <polygon points="248,37 257,43 248,49" fill="#620033"/>
+    </g>
+
+    <!-- Appearance Mode Segmented Row (Auto / Light / Dark) -->
+    <g transform="translate(20, 200)">
+      <text x="4" y="12" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700">Appearance</text>
+      <rect x="0" y="20" width="280" height="40" rx="20" fill="#33272E"/>
+      <text x="47" y="44" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">Auto</text>
+      <text x="140" y="44" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">Light</text>
+      <!-- Selected: Dark -->
+      <rect x="186" y="24" width="90" height="32" rx="16" fill="#FFB0CE"/>
+      <text x="231" y="44" text-anchor="middle" fill="#620033" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="800">Dark</text>
+    </g>
+
+    <!-- Color Palette 2-Column Grid (Real palettes from Color.kt) -->
+    <g transform="translate(20, 276)">
+      <text x="4" y="12" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700">Color Palette</text>
+
+      <!-- Row 1: System & Berry Velvet (selected) -->
+      <g transform="translate(0, 20)">
+        <!-- System -->
+        <rect x="0" y="0" width="136" height="68" rx="17" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="19" cy="20" r="7" fill="#4F5D75"/>
+        <circle cx="37" cy="20" r="7" fill="#5D636E"/>
+        <circle cx="55" cy="20" r="7" fill="#6B5B7B"/>
+        <text x="12" y="44" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">System</text>
+        <text x="12" y="57" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Dynamic wallpaper</text>
+
+        <!-- Berry Velvet (Selected) -->
+        <g transform="translate(144, 0)">
+          <rect x="0" y="0" width="136" height="68" rx="17" fill="#6E0D3E" stroke="#FFB0CE" stroke-width="1.8"/>
+          <circle cx="19" cy="20" r="7" fill="#A62962" stroke="#FFD8E6" stroke-opacity="0.4" stroke-width="0.6"/>
+          <circle cx="37" cy="20" r="7" fill="#775662" stroke="#FFD8E6" stroke-opacity="0.4" stroke-width="0.6"/>
+          <circle cx="55" cy="20" r="7" fill="#C9688E" stroke="#FFD8E6" stroke-opacity="0.4" stroke-width="0.6"/>
+          <circle cx="118" cy="20" r="8.5" fill="#FFB0CE"/>
+          <path d="M 114.5,20 L 117,22.5 L 121.8,17.5" fill="none" stroke="#620033" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="12" y="44" fill="#FFD8E6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="800">Berry Velvet</text>
+          <text x="12" y="57" fill="#FFD8E6" fill-opacity="0.8" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Plum rose &amp; blush</text>
+        </g>
+      </g>
+
+      <!-- Row 2: Matcha Grove & Cobalt Pulse -->
+      <g transform="translate(0, 96)">
+        <rect x="0" y="0" width="136" height="68" rx="17" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="19" cy="20" r="7" fill="#5CD685"/>
+        <circle cx="37" cy="20" r="7" fill="#15803D"/>
+        <circle cx="55" cy="20" r="7" fill="#BDF4C2"/>
+        <text x="12" y="44" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Matcha Grove</text>
+        <text x="12" y="57" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Jade &amp; pistachio</text>
+
+        <g transform="translate(144, 0)">
+          <rect x="0" y="0" width="136" height="68" rx="17" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+          <circle cx="19" cy="20" r="7" fill="#1D4ED8"/>
+          <circle cx="37" cy="20" r="7" fill="#60A5FA"/>
+          <circle cx="55" cy="20" r="7" fill="#93C5FD"/>
+          <text x="12" y="44" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Cobalt Pulse</text>
+          <text x="12" y="57" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Cobalt &amp; aurora sky</text>
+        </g>
+      </g>
+
+      <!-- Row 3: Peach Blossom & Arctic Cyan -->
+      <g transform="translate(0, 172)">
+        <rect x="0" y="0" width="136" height="68" rx="17" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="19" cy="20" r="7" fill="#FF9E80"/>
+        <circle cx="37" cy="20" r="7" fill="#B94324"/>
+        <circle cx="55" cy="20" r="7" fill="#F9A8D4"/>
+        <text x="12" y="44" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Peach Blossom</text>
+        <text x="12" y="57" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Coral peach &amp; sakura</text>
+
+        <g transform="translate(144, 0)">
+          <rect x="0" y="0" width="136" height="68" rx="17" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+          <circle cx="19" cy="20" r="7" fill="#67E8F9"/>
+          <circle cx="37" cy="20" r="7" fill="#006874"/>
+          <circle cx="55" cy="20" r="7" fill="#A5B4FC"/>
+          <text x="12" y="44" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700">Arctic Cyan</text>
+          <text x="12" y="57" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9">Ice cyan &amp; cool sky</text>
+        </g>
+      </g>
+    </g>
+
+    <!-- Artwork Shape Selector (Scallop, Squircle, Clover, Arch) -->
+    <g transform="translate(20, 536)">
+      <text x="4" y="12" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700">Artwork Shape</text>
+
+      <g transform="translate(0, 20)">
+        <!-- Scallop (selected) -->
+        <rect x="0" y="0" width="64" height="72" rx="16" fill="#6E0D3E" stroke="#FFB0CE" stroke-width="1.6"/>
+        <circle cx="32" cy="28" r="14" fill="#FFB0CE"/>
+        <circle cx="32" cy="28" r="16" fill="none" stroke="#FFB0CE" stroke-width="2" stroke-dasharray="3.2 2.4"/>
+        <text x="32" y="59" text-anchor="middle" fill="#FFD8E6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="700">Scallop</text>
+
+        <!-- Squircle -->
+        <g transform="translate(72, 0)">
+          <rect x="0" y="0" width="64" height="72" rx="16" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+          <rect x="18" y="14" width="28" height="28" rx="9" fill="#5B3E4A"/>
+          <text x="32" y="59" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="600">Squircle</text>
+        </g>
+
+        <!-- Clover -->
+        <g transform="translate(144, 0)">
+          <rect x="0" y="0" width="64" height="72" rx="16" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+          <circle cx="26" cy="22" r="8" fill="#5B3E4A"/>
+          <circle cx="38" cy="22" r="8" fill="#5B3E4A"/>
+          <circle cx="26" cy="34" r="8" fill="#5B3E4A"/>
+          <circle cx="38" cy="34" r="8" fill="#5B3E4A"/>
+          <text x="32" y="59" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="600">Clover</text>
+        </g>
+
+        <!-- Arch -->
+        <g transform="translate(216, 0)">
+          <rect x="0" y="0" width="64" height="72" rx="16" fill="#22181E" stroke="#524249" stroke-opacity="0.6" stroke-width="1"/>
+          <path d="M 19,42 V 27 A 13,13 0 0 1 45,27 V 42 Z" fill="#5B3E4A"/>
+          <text x="32" y="59" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10" font-weight="600">Arch</text>
+        </g>
+      </g>
+    </g>
+
+    <!-- Gesture Pill -->
+    <rect x="118" y="658" width="84" height="4" rx="2" fill="#D7C0C9" fill-opacity="0.4"/>
+  </g>
+</svg>

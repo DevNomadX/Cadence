@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="1280" height="340" role="img" aria-label="Cadence — Expressive offline-first Android music player">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191016"/>
+      <stop offset="52%" stop-color="#22131C"/>
+      <stop offset="100%" stop-color="#140C12"/>
+    </linearGradient>
+    <radialGradient id="auraCoral" cx="18%" cy="30%" r="48%">
+      <stop offset="0%" stop-color="#A0245D" stop-opacity="0.46"/>
+      <stop offset="60%" stop-color="#820846" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#191016" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auraPeach" cx="84%" cy="68%" r="44%">
+      <stop offset="0%" stop-color="#FF9E80" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#B94324" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#191016" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="auraLilac" cx="56%" cy="10%" r="40%">
+      <stop offset="0%" stop-color="#F8B2D8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#191016" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="emblemGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF8A65"/>
+      <stop offset="50%" stop-color="#D83B6A"/>
+      <stop offset="100%" stop-color="#820846"/>
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF9E80"/>
+      <stop offset="55%" stop-color="#FFB0CE"/>
+      <stop offset="100%" stop-color="#F8B2D8"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#36192A" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#241520" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="artGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF9E80"/>
+      <stop offset="48%" stop-color="#C93B6B"/>
+      <stop offset="100%" stop-color="#4A1A4A"/>
+    </linearGradient>
+    <clipPath id="bannerClip">
+      <rect x="0" y="0" width="1280" height="340" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#bannerClip)">
+    <!-- Base dark Berry Velvet surface + Ambient Aura -->
+    <rect width="1280" height="340" fill="url(#bgGrad)"/>
+    <rect width="1280" height="340" fill="url(#auraCoral)"/>
+    <rect width="1280" height="340" fill="url(#auraPeach)"/>
+    <rect width="1280" height="340" fill="url(#auraLilac)"/>
+
+    <!-- Subtle acoustic concentric arcs in background -->
+    <g fill="none" stroke="#FFB0CE" stroke-opacity="0.06" stroke-width="1.5">
+      <circle cx="1040" cy="170" r="110"/>
+      <circle cx="1040" cy="170" r="165"/>
+      <circle cx="1040" cy="170" r="225"/>
+      <circle cx="1040" cy="170" r="290"/>
+    </g>
+
+    <!-- Left: Expressive 12-lobe Scalloped Cadence Emblem -->
+    <g transform="translate(150, 170)">
+      <!-- Soft glow behind emblem -->
+      <circle cx="0" cy="0" r="82" fill="#D83B6A" fill-opacity="0.18"/>
+      <!-- 12-lobe scalloped badge -->
+      <path fill="url(#emblemGrad)" d="
+        M 64,0
+        Q 64,11 58.9,15.8 Q 61.8,26 55.4,32 Q 52.8,42.3 45.3,45.3
+        Q 42.3,52.8 32,55.4 Q 26,61.8 15.8,58.9 Q 11,64 0,64
+        Q -11,64 -15.8,58.9 Q -26,61.8 -32,55.4 Q -42.3,52.8 -45.3,45.3
+        Q -52.8,42.3 -55.4,32 Q -61.8,26 -58.9,15.8 Q -64,11 -64,0
+        Q -64,-11 -58.9,-15.8 Q -61.8,-26 -55.4,-32 Q -52.8,-42.3 -45.3,-45.3
+        Q -42.3,-52.8 -32,-55.4 Q -26,-61.8 -15.8,-58.9 Q -11,-64 0,-64
+        Q 11,-64 15.8,-58.9 Q 26,-61.8 32,-55.4 Q 42.3,-52.8 45.3,-45.3
+        Q 52.8,-42.3 55.4,-32 Q 61.8,-26 58.9,-15.8 Q 64,-11 64,0 Z"/>
+      <!-- Inner crisp rhythmic C-wave & music note motif -->
+      <circle cx="0" cy="0" r="46" fill="#191016" fill-opacity="0.24"/>
+      <path d="M -8,14 L -8,-16 L 18,-22 L 18,8" fill="none" stroke="#FFF4F8" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="-14" cy="15" rx="9" ry="7" transform="rotate(-16 -14 15)" fill="#FFF4F8"/>
+      <ellipse cx="12" cy="9" rx="9" ry="7" transform="rotate(-16 12 9)" fill="#FFF4F8"/>
+      <path d="M -8,-7 L 18,-13" stroke="#FFD8E6" stroke-width="3.2" stroke-linecap="round"/>
+    </g>
+
+    <!-- Center-Left: Editorial Wordmark, Tagline & Expressive Pills -->
+    <g transform="translate(258, 90)">
+      <text x="0" y="54" fill="#FFF2F7" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="68" font-weight="800" letter-spacing="-2.2">Cadence</text>
+      <text x="2" y="96" fill="#E3BCCB" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="500" letter-spacing="-0.2">Your music. Your mood. Your rhythm.</text>
+      <text x="2" y="128" fill="#BFA4B0" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14.5" font-weight="400">Offline-first Android music player built with Kotlin, Compose &amp; Media3.</text>
+
+      <!-- 3 M3 Expressive Pills -->
+      <g transform="translate(0, 152)">
+        <!-- Pill 1 -->
+        <rect x="0" y="0" width="142" height="32" rx="16" fill="#820846" fill-opacity="0.88" stroke="#FFB0CE" stroke-opacity="0.35" stroke-width="1"/>
+        <circle cx="17" cy="16" r="4" fill="#FFB0CE"/>
+        <text x="29" y="20.5" fill="#FFD8E6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.7">OFFLINE-FIRST</text>
+
+        <!-- Pill 2 -->
+        <rect x="154" y="0" width="206" height="32" rx="16" fill="#33272E" stroke="#FFB0CE" stroke-opacity="0.22" stroke-width="1"/>
+        <text x="257" y="20.5" text-anchor="middle" fill="#F0DFE6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.6">MATERIAL 3 EXPRESSIVE</text>
+
+        <!-- Pill 3 -->
+        <rect x="372" y="0" width="132" height="32" rx="16" fill="#33272E" stroke="#FF9E80" stroke-opacity="0.28" stroke-width="1"/>
+        <text x="438" y="20.5" text-anchor="middle" fill="#FFD8C8" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" letter-spacing="0.6">ANDROID 7.0+</text>
+      </g>
+    </g>
+
+    <!-- Right: Signature Hero Now Playing Floating Preview Card -->
+    <g transform="translate(888, 72)">
+      <rect x="0" y="0" width="336" height="196" rx="28" fill="url(#cardGrad)" stroke="#FFB0CE" stroke-opacity="0.26" stroke-width="1.2"/>
+
+      <!-- HI-FI Pill -->
+      <rect x="22" y="22" width="108" height="24" rx="12" fill="#FFB0CE" fill-opacity="0.16"/>
+      <g transform="translate(33, 28)">
+        <rect x="0" y="5" width="2.4" height="7" rx="1.2" fill="#FFB0CE"/>
+        <rect x="4.2" y="2" width="2.4" height="10" rx="1.2" fill="#FFB0CE"/>
+        <rect x="8.4" y="4" width="2.4" height="8" rx="1.2" fill="#FFB0CE"/>
+      </g>
+      <text x="50" y="38" fill="#FFD8E6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" letter-spacing="0.7">HI-FI FLAC</text>
+
+      <!-- Track Title & Artist -->
+      <text x="22" y="76" fill="#FFF2F7" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700" letter-spacing="-0.4">Midnight Echoes</text>
+      <text x="22" y="99" fill="#D7C0C9" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="500">Solstice Trio · Afterglow</text>
+
+      <!-- Top-Right Shaped Artwork Tile -->
+      <g transform="translate(234, 22)">
+        <rect x="0" y="0" width="80" height="80" rx="22" fill="url(#artGrad)"/>
+        <circle cx="28" cy="30" r="18" fill="#FFE0B2" fill-opacity="0.35"/>
+        <circle cx="52" cy="54" r="22" fill="#2A0E2E" fill-opacity="0.40"/>
+        <circle cx="40" cy="40" r="12" fill="none" stroke="#FFF4F8" stroke-opacity="0.65" stroke-width="2"/>
+        <circle cx="40" cy="40" r="3.5" fill="#FFF4F8"/>
+      </g>
+
+      <!-- Bottom-Left: Expressive Wavy Scrubber -->
+      <g transform="translate(22, 138)">
+        <!-- Unplayed track -->
+        <line x1="158" y1="8" x2="226" y2="8" stroke="#FFD8E6" stroke-opacity="0.24" stroke-width="3.5" stroke-linecap="round"/>
+        <!-- Played sinusoidal wave -->
+        <path d="M 2,8 Q 10,1 18,8 T 34,8 T 50,8 T 66,8 T 82,8 T 98,8 T 114,8 T 130,8 T 146,8 L 156,8" fill="none" stroke="url(#waveGrad)" stroke-width="3.6" stroke-linecap="round"/>
+        <!-- Playhead halo + thumb -->
+        <circle cx="156" cy="8" r="10" fill="#FFB0CE" fill-opacity="0.25"/>
+        <circle cx="156" cy="8" r="5.5" fill="#FFB0CE"/>
+        <!-- Mono timestamps -->
+        <text x="0" y="34" fill="#D7C0C9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">1:42</text>
+        <text x="226" y="34" text-anchor="end" fill="#D7C0C9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">4:18</text>
+      </g>
+
+      <!-- Bottom-Right: Squircle Play/Pause Button -->
+      <rect x="266" y="126" width="48" height="48" rx="15" fill="#FFB0CE"/>
+      <rect x="283" y="140" width="5" height="20" rx="2.5" fill="#620033"/>
+      <rect x="292" y="140" width="5" height="20" rx="2.5" fill="#620033"/>
+    </g>
+
+    <!-- Crisp subtle border -->
+    <rect x="0.75" y="0.75" width="1278.5" height="338.5" rx="27.25" fill="none" stroke="#FFB0CE" stroke-opacity="0.18" stroke-width="1.5"/>
+  </g>
+</svg>

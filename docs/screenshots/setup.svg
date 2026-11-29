@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 680" width="320" height="680" role="img" aria-label="Cadence Setup and Onboarding UI preview">
+  <defs>
+    <linearGradient id="screenBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E121A"/>
+      <stop offset="45%" stop-color="#191016"/>
+      <stop offset="100%" stop-color="#140C12"/>
+    </linearGradient>
+    <radialGradient id="topAura" cx="50%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#820846" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#191016" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="phoneClip">
+      <rect x="8" y="8" width="304" height="664" rx="34"/>
+    </clipPath>
+  </defs>
+
+  <!-- Device Outer Frame -->
+  <rect x="2" y="2" width="316" height="676" rx="40" fill="#0E0A0D" stroke="#4D3D45" stroke-width="2"/>
+
+  <g clip-path="url(#phoneClip)">
+    <rect x="8" y="8" width="304" height="664" fill="url(#screenBg)"/>
+    <rect x="8" y="8" width="304" height="664" fill="url(#topAura)"/>
+
+    <!-- Status Bar -->
+    <text x="30" y="31" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="600">9:41</text>
+    <circle cx="160" cy="27" r="5" fill="#080608"/>
+    <g transform="translate(248, 22)" fill="#F0DFE6">
+      <rect x="0" y="5" width="2.5" height="4" rx="1"/>
+      <rect x="4" y="3" width="2.5" height="6" rx="1"/>
+      <rect x="8" y="1" width="2.5" height="8" rx="1"/>
+      <rect x="16" y="1" width="18" height="8" rx="2.5" fill="none" stroke="#F0DFE6" stroke-width="1.2"/>
+      <rect x="18" y="3" width="12" height="4" rx="1" fill="#FFB0CE"/>
+    </g>
+
+    <!-- Onboarding Progress Dots (Step 1 of 3) -->
+    <g transform="translate(132, 54)">
+      <rect x="0" y="0" width="26" height="7" rx="3.5" fill="#FFB0CE"/>
+      <circle cx="37" cy="3.5" r="3.5" fill="#524249"/>
+      <circle cx="51" cy="3.5" r="3.5" fill="#524249"/>
+    </g>
+
+    <!-- 12-Lobe Scalloped Onboarding Emblem -->
+    <g transform="translate(160, 146)">
+      <circle cx="0" cy="0" r="52" fill="#820846" fill-opacity="0.22"/>
+      <path fill="#820846" d="
+        M 42,0
+        Q 42,7.2 38.6,10.3 Q 40.5,17 36.3,21 Q 34.6,27.7 29.7,29.7
+        Q 27.7,34.6 21,36.3 Q 17,40.5 10.3,38.6 Q 7.2,42 0,42
+        Q -7.2,42 -10.3,38.6 Q -17,40.5 -21,36.3 Q -27.7,34.6 -29.7,29.7
+        Q -34.6,27.7 -36.3,21 Q -40.5,17 -38.6,10.3 Q -42,7.2 -42,0
+        Q -42,-7.2 -38.6,-10.3 Q -40.5,-17 -36.3,-21 Q -34.6,-27.7 -29.7,-29.7
+        Q -27.7,-34.6 -21,-36.3 Q -17,-40.5 -10.3,-38.6 Q -7.2,-42 0,-42
+        Q 7.2,-42 10.3,-38.6 Q 17,-40.5 21,-36.3 Q 27.7,-34.6 29.7,-29.7
+        Q 34.6,-27.7 36.3,-21 Q 40.5,-17 38.6,-10.3 Q 42,-7.2 42,0 Z"/>
+      <!-- Music Note Icon -->
+      <path d="M -4,9 L -4,-11 L 12,-15 L 12,5" fill="none" stroke="#FFD8E6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="-8" cy="10" rx="5.5" ry="4.2" transform="rotate(-15 -8 10)" fill="#FFD8E6"/>
+      <ellipse cx="8" cy="6" rx="5.5" ry="4.2" transform="rotate(-15 8 6)" fill="#FFD8E6"/>
+    </g>
+
+    <!-- Headline & Subtitle (actual strings.xml copy) -->
+    <text x="160" y="226" text-anchor="middle" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.6">Your Music,</text>
+    <text x="160" y="256" text-anchor="middle" fill="#FFB0CE" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.6">Purely Offline.</text>
+    <text x="160" y="280" text-anchor="middle" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="400">Designed for private, effortless local listening.</text>
+
+    <!-- Hairline-separated 3 Feature Highlight Rows (OnboardingWelcomeStep) -->
+    <g transform="translate(26, 314)">
+      <line x1="0" y1="0" x2="268" y2="0" stroke="#524249" stroke-opacity="0.55" stroke-width="1"/>
+
+      <!-- Row 1: 100% Local & Private -->
+      <g transform="translate(0, 14)">
+        <rect x="0" y="0" width="38" height="38" rx="11" fill="#5B3E4A"/>
+        <path d="M 19,10 L 27,13.5 V 19.5 C 27,24.2 23.6,27.8 19,29 C 14.4,27.8 11,24.2 11,19.5 V 13.5 Z" fill="none" stroke="#FCD9E7" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="M 15.8,19.3 L 18.1,21.6 L 22.8,16.8" fill="none" stroke="#FCD9E7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="50" y="15" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">100% Local &amp; Private</text>
+        <text x="50" y="31" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11">Zero internet, ads, or telemetry</text>
+      </g>
+
+      <line x1="0" y1="66" x2="268" y2="66" stroke="#524249" stroke-opacity="0.55" stroke-width="1"/>
+
+      <!-- Row 2: Gapless Hi-Fi Audio -->
+      <g transform="translate(0, 80)">
+        <rect x="0" y="0" width="38" height="38" rx="11" fill="#5B3E4A"/>
+        <rect x="11" y="16" width="2.8" height="8" rx="1.4" fill="#FCD9E7"/>
+        <rect x="16" y="11" width="2.8" height="17" rx="1.4" fill="#FCD9E7"/>
+        <rect x="21" y="14" width="2.8" height="12" rx="1.4" fill="#FCD9E7"/>
+        <rect x="26" y="17" width="2.8" height="7" rx="1.4" fill="#FCD9E7"/>
+        <text x="50" y="15" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">Gapless Hi-Fi Audio</text>
+        <text x="50" y="31" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11">Media3 playback &amp; wavy scrubber</text>
+      </g>
+
+      <line x1="0" y1="132" x2="268" y2="132" stroke="#524249" stroke-opacity="0.55" stroke-width="1"/>
+
+      <!-- Row 3: On-Device Smart Mixes -->
+      <g transform="translate(0, 146)">
+        <rect x="0" y="0" width="38" height="38" rx="11" fill="#5B3E4A"/>
+        <path d="M 19,10 L 21.2,16.8 L 28,19 L 21.2,21.2 L 19,28 L 16.8,21.2 L 10,19 L 16.8,16.8 Z" fill="#FCD9E7"/>
+        <text x="50" y="15" fill="#F0DFE6" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700">On-Device Smart Mixes</text>
+        <text x="50" y="31" fill="#D7C0C9" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11">Deterministic mood &amp; daily picks</text>
+      </g>
+
+      <line x1="0" y1="198" x2="268" y2="198" stroke="#524249" stroke-opacity="0.55" stroke-width="1"/>
+    </g>
+
+    <!-- Bottom Step Preview Pill -->
+    <g transform="translate(36, 540)">
+      <rect x="0" y="0" width="248" height="30" rx="15" fill="#281D24" stroke="#524249" stroke-opacity="0.5" stroke-width="1"/>
+      <text x="124" y="19" text-anchor="middle" fill="#D7C0C9" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">NEXT: PICK THEME &amp; FOLDERS</text>
+    </g>
+
+    <!-- Primary Pill CTA: Get Started -->
+    <rect x="26" y="590" width="268" height="48" rx="24" fill="#FFB0CE"/>
+    <text x="160" y="619" text-anchor="middle" fill="#620033" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="800">Get Started</text>
+
+    <!-- Gesture Pill -->
+    <rect x="118" y="656" width="84" height="4" rx="2" fill="#D7C0C9" fill-opacity="0.4"/>
+  </g>
+</svg>
