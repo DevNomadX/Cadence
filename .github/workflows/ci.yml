@@ -18,6 +18,8 @@ concurrency:
 
 env:
   CI: 'true'
+  GRADLE_OPTS: '-Djava.awt.headless=true'
+  JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true'
 
 jobs:
   build-and-test:
@@ -38,11 +40,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache Robolectric Android SDKs
+      - name: Cache Maven & Robolectric Android SDKs
         uses: actions/cache@v4
         with:
           path: |
-            ~/.m2/repository/org/robolectric
+            ~/.m2
             ~/.robolectric
           key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
           restore-keys: |
@@ -75,13 +77,29 @@ jobs:
       - name: Run unit & Robolectric tests
         timeout-minutes: 15
         run: |
+          set -euo pipefail
+          cat > "${RUNNER_TEMP}/ci-test-logging.init.gradle" <<'EOF'
+          allprojects {
+            tasks.withType(Test).configureEach {
+              testLogging {
+                events "passed", "skipped", "failed"
+                exceptionFormat "short"
+                showCauses true
+                showExceptions true
+                showStackTraces true
+              }
+            }
+          }
+          EOF
+          # Reserve headroom on 7 GB ubuntu-latest runners for the forked 1536m Robolectric JVM + native Skia
           ./gradlew testDebugUnitTest \
             --no-daemon \
             --console=plain \
-            --info \
             --stacktrace \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --init-script "${RUNNER_TEMP}/ci-test-logging.init.gradle" \
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Assemble Debug APK
         timeout-minutes: 15
@@ -91,7 +109,8 @@ jobs:
             --console=plain \
             --stacktrace \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Assemble R8-minified Release APK (ephemeral CI signing)
         timeout-minutes: 15
@@ -117,10 +136,10 @@ jobs:
             ./gradlew assembleRelease \
               --no-daemon \
               --console=plain \
-              --info \
               --stacktrace \
               --max-workers=2 \
-              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+              -Djava.awt.headless=true \
+              -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Upload Debug APK artifact
         if: success()
@@ -145,6 +164,6 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Clean up ephemeral CI keystores
+      - name: Clean up ephemeral CI files
         if: always()
-        run: rm -f "${RUNNER_TEMP}/ci-ephemeral.jks"
+        run: rm -f "${RUNNER_TEMP}/ci-ephemeral.jks" "${RUNNER_TEMP}/ci-test-logging.init.gradle"

@@ -14,6 +14,8 @@ concurrency:
 
 env:
   CI: 'true'
+  GRADLE_OPTS: '-Djava.awt.headless=true'
+  JAVA_TOOL_OPTIONS: '-Djava.awt.headless=true'
 
 jobs:
   release:
@@ -34,11 +36,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache Robolectric Android SDKs
+      - name: Cache Maven & Robolectric Android SDKs
         uses: actions/cache@v4
         with:
           path: |
-            ~/.m2/repository/org/robolectric
+            ~/.m2
             ~/.robolectric
           key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
           restore-keys: |
@@ -111,13 +113,29 @@ jobs:
       - name: Run unit & Robolectric tests
         timeout-minutes: 15
         run: |
+          set -euo pipefail
+          cat > "${RUNNER_TEMP}/ci-test-logging.init.gradle" <<'EOF'
+          allprojects {
+            tasks.withType(Test).configureEach {
+              testLogging {
+                events "passed", "skipped", "failed"
+                exceptionFormat "short"
+                showCauses true
+                showExceptions true
+                showStackTraces true
+              }
+            }
+          }
+          EOF
+          # Reserve headroom on 7 GB ubuntu-latest runners for the forked 1536m Robolectric JVM + native Skia
           ./gradlew testDebugUnitTest \
             --no-daemon \
             --console=plain \
-            --info \
             --stacktrace \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --init-script "${RUNNER_TEMP}/ci-test-logging.init.gradle" \
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Assemble signed R8-minified Release APK
         timeout-minutes: 15
@@ -129,10 +147,10 @@ jobs:
           ./gradlew assembleRelease \
             --no-daemon \
             --console=plain \
-            --info \
             --stacktrace \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            -Djava.awt.headless=true \
+            -Dorg.gradle.jvmargs="-Xmx3584m -XX:MaxMetaspaceSize=1g -Djava.awt.headless=true -Dfile.encoding=UTF-8"
 
       - name: Locate signed Release APK
         id: locate_apk
@@ -207,4 +225,4 @@ jobs:
 
       - name: Clean up production signing keystores
         if: always()
-        run: rm -f "${RUNNER_TEMP}/release.jks" "${RUNNER_TEMP}/release-upload.jks"
+        run: rm -f "${RUNNER_TEMP}/release.jks" "${RUNNER_TEMP}/release-upload.jks" "${RUNNER_TEMP}/ci-test-logging.init.gradle"
