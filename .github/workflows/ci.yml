@@ -16,6 +16,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  CI: 'true'
+
 jobs:
   build-and-test:
     name: Test, Debug & Release Verification
@@ -34,6 +37,16 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric Android SDKs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.robolectric
+          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-sdk-${{ runner.os }}-
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
@@ -60,12 +73,28 @@ jobs:
           fi
 
       - name: Run unit & Robolectric tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        timeout-minutes: 15
+        run: |
+          ./gradlew testDebugUnitTest \
+            --no-daemon \
+            --console=plain \
+            --info \
+            --stacktrace \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        timeout-minutes: 15
+        run: |
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --console=plain \
+            --stacktrace \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Assemble R8-minified Release APK (ephemeral CI signing)
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           CI_KEYSTORE="${RUNNER_TEMP}/ci-ephemeral.jks"
@@ -85,7 +114,13 @@ jobs:
           KEYSTORE_PATH="$CI_KEYSTORE" \
             STORE_PASSWORD="ci-ephemeral-store" \
             KEY_PASSWORD="ci-ephemeral-key" \
-            ./gradlew assembleRelease --stacktrace
+            ./gradlew assembleRelease \
+              --no-daemon \
+              --console=plain \
+              --info \
+              --stacktrace \
+              --max-workers=2 \
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Upload Debug APK artifact
         if: success()
