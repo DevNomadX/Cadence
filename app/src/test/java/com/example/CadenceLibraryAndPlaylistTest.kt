@@ -222,7 +222,7 @@ class CadenceLibraryAndPlaylistTest {
     @Test
     fun `fresh LibraryRepository starts completely empty without demo tracks`() = runTest {
         val prefs = PreferencesRepository(context)
-        val repo = LibraryRepository(context, prefs)
+        val repo = LibraryRepository(context, prefs, injectedDatabase = db)
         repo.ensureInitialized()
         assertTrue("Fresh library must start with zero demo tracks", repo.getAllTracksOnce().isEmpty())
     }

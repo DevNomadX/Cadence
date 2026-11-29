@@ -61,7 +61,7 @@ You can track and install Cadence updates automatically using [**Obtainium**](ht
 ## Building from Source
 
 ### Prerequisites
-- **JDK 17** (Temurin or OpenJDK 17)
+- **JDK 21** (Temurin or OpenJDK 21 — required for Android SDK 36 Robolectric tests)
 - **Android SDK** with Platform 36 (`compileSdk = 36`, minor API level 1)
 - **Gradle 9.3.1** (or Gradle wrapper if generated locally)
 

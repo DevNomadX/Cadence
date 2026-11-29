@@ -1,0 +1,35 @@
+﻿2026-11-28T18:01:05.6636436Z Current runner version: '2.338.2'
+2026-11-28T18:01:05.6662485Z ##[group]Runner Image Provisioner
+2026-11-28T18:01:05.6663539Z Hosted Compute Agent
+2026-11-28T18:01:05.6664368Z Version: 20261111.635
+2026-11-28T18:01:05.6665080Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-11-28T18:01:05.6665873Z Build Date: 2026-11-11T01:49:01Z
+2026-11-28T18:01:05.6666635Z Worker ID: {018e6f1b-1e7a-424c-a601-95d37fdc1217}
+2026-11-28T18:01:05.6667429Z Region: eastus
+2026-11-28T18:01:05.6668029Z Cloud: Azure
+2026-11-28T18:01:05.6668643Z ##[endgroup]
+2026-11-28T18:01:05.6670132Z ##[group]Operating System
+2026-11-28T18:01:05.6670899Z Ubuntu
+2026-11-28T18:01:05.6671493Z 26.04.1
+2026-11-28T18:01:05.6672067Z LTS
+2026-11-28T18:01:05.6672617Z ##[endgroup]
+2026-11-28T18:01:05.6673218Z ##[group]Runner Image
+2026-11-28T18:01:05.6673933Z Image: ubuntu-26.04
+2026-11-28T18:01:05.6674892Z Version: 20261122.9.1
+2026-11-28T18:01:05.6676386Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md
+2026-11-28T18:01:05.6678242Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261122.9
+2026-11-28T18:01:05.6679246Z ##[endgroup]
+2026-11-28T18:01:05.6680503Z ##[group]GITHUB_TOKEN Permissions
+2026-11-28T18:01:05.6682670Z Contents: read
+2026-11-28T18:01:05.6683428Z Metadata: read
+2026-11-28T18:01:05.6684325Z Packages: read
+2026-11-28T18:01:05.6684949Z ##[endgroup]
+2026-11-28T18:01:05.6687051Z Secret source: Actions
+2026-11-28T18:01:05.6688197Z Cache mode: write
+2026-11-28T18:01:05.6689248Z Prepare workflow directory
+2026-11-28T18:01:05.7016976Z Prepare all required actions
+2026-11-28T18:01:05.7064730Z Getting action download info
+2026-11-28T18:01:05.8862904Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-28T18:01:05.9758435Z Download action repository 'actions/setup-java@v5' (SHA:b6effb05e454b25005698d916606bdc6ffcbf961)
+2026-11-28T18:01:06.1664653Z Download action repository 'gradle/actions@v4' (SHA:ed408507eac070d1f99cc633dbcf757c94c7933a)
+2026-11-28T18:01:06.8158700Z Complete job name: Test & Assemble Debug APK

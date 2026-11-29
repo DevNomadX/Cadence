@@ -3,99 +3,179 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Build & Publish Release APK
+    name: Verify, Sign & Publish Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout repository
+      - name: Checkout tagged commit
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up Temurin JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: wrapper
 
-      - name: Configure release signing keystore
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Validate production signing credentials and keystore
         env:
-          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY }}
-          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYSTORE_FILE="${RUNNER_TEMP}/cadence-release.jks"
-          if [ -n "$SIGNING_KEY_B64" ]; then
-            echo "$SIGNING_KEY_B64" | base64 -d > "$KEYSTORE_FILE"
-            RESOLVED_STORE_PASS="${SECRET_KEYSTORE_PASSWORD:-$SECRET_STORE_PASSWORD}"
-            RESOLVED_KEY_PASS="${SECRET_KEY_PASSWORD:-$RESOLVED_STORE_PASS}"
-            echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=${RESOLVED_STORE_PASS}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${RESOLVED_KEY_PASS}" >> "$GITHUB_ENV"
-          else
-            echo "::warning::SIGNING_KEY secret not set; generating ephemeral upload keystore for CI release verification."
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_FILE" \
-              -storepass android \
-              -alias upload \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Cadence CI,O=Cadence,C=US"
-            echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          set -euo pipefail
+
+          missing=()
+          [ -z "${SIGNING_KEY}" ] && missing+=("SIGNING_KEY")
+          [ -z "${ALIAS}" ] && missing+=("ALIAS")
+          [ -z "${KEY_STORE_PASSWORD}" ] && missing+=("KEY_STORE_PASSWORD")
+          [ -z "${KEY_PASSWORD}" ] && missing+=("KEY_PASSWORD")
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required production signing secret(s): ${missing[*]}"
+            exit 1
           fi
+
+          RAW_KEYSTORE="${RUNNER_TEMP}/release.jks"
+          GRADLE_KEYSTORE="${RUNNER_TEMP}/release-upload.jks"
+          rm -f "$RAW_KEYSTORE" "$GRADLE_KEYSTORE"
+
+          printf '%s' "$SIGNING_KEY" | tr -d '\r\n ' | base64 -d > "$RAW_KEYSTORE"
+          chmod 600 "$RAW_KEYSTORE"
+          if [ ! -s "$RAW_KEYSTORE" ]; then
+            echo "::error::Decoded SIGNING_KEY keystore is empty."
+            exit 1
+          fi
+
+          # Validate keystore integrity, store password, and target alias
+          keytool -list \
+            -keystore "$RAW_KEYSTORE" \
+            -alias "$ALIAS" \
+            -storepass "$KEY_STORE_PASSWORD" >/dev/null
+
+          # Export the exact production key entry under alias "upload" for Gradle's
+          # signingConfigs.release without modifying protected app/build.gradle.kts,
+          # while simultaneously validating KEY_PASSWORD before building.
+          keytool -importkeystore \
+            -srckeystore "$RAW_KEYSTORE" \
+            -srcalias "$ALIAS" \
+            -srcstorepass "$KEY_STORE_PASSWORD" \
+            -srckeypass "$KEY_PASSWORD" \
+            -destkeystore "$GRADLE_KEYSTORE" \
+            -deststoretype JKS \
+            -destalias upload \
+            -deststorepass "$KEY_STORE_PASSWORD" \
+            -destkeypass "$KEY_PASSWORD" \
+            -noprompt >/dev/null
+          chmod 600 "$GRADLE_KEYSTORE"
+
+          SRC_FP="$(keytool -J-Duser.language=en -list -v -keystore "$RAW_KEYSTORE" -alias "$ALIAS" -storepass "$KEY_STORE_PASSWORD" | grep -m1 'SHA256:' | awk '{print $2}')"
+          DST_FP="$(keytool -J-Duser.language=en -list -v -keystore "$GRADLE_KEYSTORE" -alias upload -storepass "$KEY_STORE_PASSWORD" | grep -m1 'SHA256:' | awk '{print $2}')"
+          if [ -z "$SRC_FP" ] || [ "$SRC_FP" != "$DST_FP" ]; then
+            echo "::error::Prepared signing keystore certificate fingerprint did not match production keystore."
+            exit 1
+          fi
+          echo "Production keystore, alias, and key password validated successfully."
 
       - name: Run unit & Robolectric tests
-        run: |
-          if [ -x ./gradlew ]; then
-            ./gradlew :app:testDebugUnitTest --stacktrace
-          else
-            gradle :app:testDebugUnitTest --stacktrace
-          fi
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Assemble signed R8-minified Release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release-upload.jks
+          STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Locate signed Release APK
+        id: locate_apk
         run: |
-          if [ -x ./gradlew ]; then
-            ./gradlew :app:assembleRelease --stacktrace
-          else
-            gradle :app:assembleRelease --stacktrace
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          mapfile -t APKS < <(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*.apk' | sort)
+
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "::error::No signed release APK found in ${APK_DIR}."
+            exit 1
+          fi
+          if [ "${#APKS[@]}" -gt 1 ]; then
+            echo "::error::Expected exactly 1 signed release APK in ${APK_DIR}, found ${#APKS[@]}: ${APKS[*]}"
+            exit 1
           fi
 
-      - name: Package versioned APK and SHA-256 checksum
+          APK_PATH="${APKS[0]}"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Release APK ${APK_PATH} is empty."
+            exit 1
+          fi
+
+          echo "Located signed release APK: ${APK_PATH}"
+          echo "apk_path=${APK_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify APK signature with apksigner
+        env:
+          APK_PATH: ${{ steps.locate_apk.outputs.apk_path }}
         run: |
-          RELEASE_TAG="${GITHUB_REF_NAME}"
-          APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          APKSIGNER="$(find "${SDK_ROOT}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ${SDK_ROOT}/build-tools."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+
+      - name: Package versioned Release APK and verify SHA-256 checksum
+        id: package_release
+        env:
+          APK_PATH: ${{ steps.locate_apk.outputs.apk_path }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/release-assets"
+          rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
 
-          APK_NAME="Cadence-${RELEASE_TAG}.apk"
-          cp "$APK_SOURCE" "${OUT_DIR}/${APK_NAME}"
+          APK_NAME="Cadence-${RELEASE_TAG}-release.apk"
+          SHA_NAME="${APK_NAME}.sha256"
+
+          cp "$APK_PATH" "${OUT_DIR}/${APK_NAME}"
           (
             cd "$OUT_DIR"
-            sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+            sha256sum "$APK_NAME" > "$SHA_NAME"
+            sha256sum -c "$SHA_NAME"
           )
 
-          echo "RELEASE_APK_PATH=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_ENV"
-          echo "RELEASE_SHA_PATH=${OUT_DIR}/${APK_NAME}.sha256" >> "$GITHUB_ENV"
+          echo "apk_asset=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_asset=${OUT_DIR}/${SHA_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            ${{ env.RELEASE_APK_PATH }}
-            ${{ env.RELEASE_SHA_PATH }}
+            ${{ steps.package_release.outputs.apk_asset }}
+            ${{ steps.package_release.outputs.sha_asset }}
+
+      - name: Clean up production signing keystores
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks" "${RUNNER_TEMP}/release-upload.jks"
