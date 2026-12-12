@@ -17,6 +17,7 @@ data class IndexedTrack(
     val normArtist: String,
     val normAlbum: String,
     val normGenre: String,
+    val normLanguage: String,
     val normFilename: String,
     val normFolder: String,
     val combinedFields: String
@@ -44,15 +45,17 @@ object LibrarySearchEngine {
                 val nArtist = normalize(track.artist)
                 val nAlbum = normalize(track.album)
                 val nGenre = normalize(track.genre)
+                val nLang = normalize(track.language.orEmpty())
                 val nFile = normalize(extractFileName(track.localUriString))
                 val nFolder = normalize(track.folderName)
                 val combined = buildString(
-                    nTitle.length + nArtist.length + nAlbum.length + nGenre.length + nFile.length + nFolder.length + 5
+                    nTitle.length + nArtist.length + nAlbum.length + nGenre.length + nLang.length + nFile.length + nFolder.length + 6
                 ) {
                     append(nTitle)
                     if (nArtist.isNotEmpty()) { append(' '); append(nArtist) }
                     if (nAlbum.isNotEmpty()) { append(' '); append(nAlbum) }
                     if (nGenre.isNotEmpty()) { append(' '); append(nGenre) }
+                    if (nLang.isNotEmpty()) { append(' '); append(nLang) }
                     if (nFile.isNotEmpty()) { append(' '); append(nFile) }
                     if (nFolder.isNotEmpty()) { append(' '); append(nFolder) }
                 }
@@ -63,6 +66,7 @@ object LibrarySearchEngine {
                         normArtist = nArtist,
                         normAlbum = nAlbum,
                         normGenre = nGenre,
+                        normLanguage = nLang,
                         normFilename = nFile,
                         normFolder = nFolder,
                         combinedFields = combined
@@ -243,7 +247,7 @@ object LibrarySearchEngine {
                 }
             }
             if (artist.contains(tok)) artistTokenMatches++
-            if (entry.normAlbum.contains(tok) || entry.normGenre.contains(tok)) albumOrGenreMatches++
+            if (entry.normAlbum.contains(tok) || entry.normGenre.contains(tok) || entry.normLanguage.contains(tok)) albumOrGenreMatches++
             if (entry.normFilename.contains(tok)) filenameMatches++
         }
 

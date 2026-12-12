@@ -1,5 +1,7 @@
 package com.example.data.db
 
+import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -11,6 +13,14 @@ import kotlinx.coroutines.flow.Flow
 data class TrackDedupeTuple(
     val localUriString: String?,
     val dedupeKey: String
+)
+
+@Keep
+@Immutable
+data class LanguageCategory(
+    val language: String,
+    val trackCount: Int,
+    val sampleArtworkUri: String?
 )
 
 @Dao
@@ -105,6 +115,28 @@ interface TrackDao {
         moodTags: String,
         affinityScore: Float
     )
+
+    @Query(
+        """
+        SELECT language AS language,
+               COUNT(*) AS trackCount,
+               MAX(artworkPath) AS sampleArtworkUri
+        FROM tracks
+        WHERE language IS NOT NULL AND TRIM(language) != ''
+        GROUP BY language
+        ORDER BY trackCount DESC, language ASC
+        """
+    )
+    fun observeLanguagesWithCounts(): Flow<List<LanguageCategory>>
+
+    @Query("SELECT * FROM tracks WHERE language = :language ORDER BY dateAdded DESC, title ASC")
+    fun observeTracksByLanguage(language: String): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE language IS NULL")
+    suspend fun getTracksMissingLanguage(): List<TrackEntity>
+
+    @Query("UPDATE tracks SET language = :language WHERE id = :trackId")
+    suspend fun updateTrackLanguage(trackId: String, language: String)
 
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteTrackById(trackId: String)

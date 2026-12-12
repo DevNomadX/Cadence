@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.LanguageShelfItem
 import com.example.data.LibraryCategory
 import com.example.data.LibrarySortOrder
 import com.example.data.PlaylistSummary
@@ -354,6 +355,24 @@ fun LibraryScreen(
     val filteredGenres by remember(uiState.genres, uiState.searchQuery, rawSearchQuery) {
         derivedStateOf { filterGroupsInstant(uiState.genres, rawSearchQuery, uiState.searchQuery) }
     }
+    val filteredLanguages by remember(uiState.languages, uiState.searchQuery, rawSearchQuery) {
+        derivedStateOf {
+            val q = rawSearchQuery.trim()
+            if (q.isEmpty() || q.equals(uiState.searchQuery.trim(), ignoreCase = true)) {
+                uiState.languages
+            } else {
+                uiState.languages.filter { it.language.contains(q, ignoreCase = true) }.toStableList()
+            }
+        }
+    }
+    val topLanguageNames = remember(uiState.languages) {
+        uiState.languages
+            .filterNot { it.language.equals("Unknown", ignoreCase = true) }
+            .ifEmpty { uiState.languages }
+            .take(3)
+            .map { it.language }
+            .toStableList()
+    }
 
     val likedCount = remember(uiState.allTracks) {
         uiState.allTracks.count { it.isFavorite }
@@ -391,6 +410,7 @@ fun LibraryScreen(
                         is LibraryDrillDown.Artist -> drill.artistName
                         is LibraryDrillDown.Folder -> drill.folderName
                         is LibraryDrillDown.Genre -> drill.genreName
+                        is LibraryDrillDown.Language -> drill.languageName
                         is LibraryDrillDown.Playlist -> drill.playlistName
                     }
                     val drillTracks = uiState.drillDownTracks
@@ -466,6 +486,11 @@ fun LibraryScreen(
                             "${filteredDisplayedTracks.size} song${if (filteredDisplayedTracks.size == 1) "" else "s"}"
                         LibraryCategory.GENRES -> stringResource(R.string.library_tab_genres) to
                             "${filteredGenres.size} genre${if (filteredGenres.size == 1) "" else "s"}"
+                        LibraryCategory.LANGUAGES -> stringResource(R.string.library_tab_languages) to
+                            stringResource(
+                                if (filteredLanguages.size == 1) R.string.library_bento_languages_singular else R.string.library_bento_languages_plural,
+                                filteredLanguages.size
+                            )
                         else -> stringResource(R.string.library_tab_songs) to ""
                     }
 
@@ -601,16 +626,19 @@ fun LibraryScreen(
                                     albumCount = uiState.albums.size,
                                     artistCount = uiState.artists.size,
                                     folderCount = uiState.folders.size,
-                                    onOpenCategory = onOpenBentoCategory
+                                    onOpenCategory = onOpenBentoCategory,
+                                    languageCount = uiState.languages.size,
+                                    topLanguageNames = topLanguageNames
                                 )
                             }
-                        } else if (filteredPlaylists.isNotEmpty() || filteredAlbums.isNotEmpty() || filteredArtists.isNotEmpty()) {
+                        } else if (filteredPlaylists.isNotEmpty() || filteredAlbums.isNotEmpty() || filteredArtists.isNotEmpty() || filteredLanguages.isNotEmpty()) {
                             item(key = "search_collections", contentType = "search_collections") {
                                 LibrarySearchCollectionsStrip(
                                     playlists = filteredPlaylists,
                                     albums = filteredAlbums,
                                     artists = filteredArtists,
-                                    onOpenDrillDown = onOpenDrillDown
+                                    onOpenDrillDown = onOpenDrillDown,
+                                    languages = filteredLanguages
                                 )
                             }
                         }
@@ -1026,6 +1054,45 @@ fun LibraryScreen(
                                     }
                                     GroupCollectionRow(
                                         group = group,
+                                        artworkShape = artworkShape,
+                                        surfaceColor = idleRowColor,
+                                        border = idleRowBorder,
+                                        onClick = onClick
+                                    )
+                                }
+                            }
+                        }
+
+                        LibraryCategory.LANGUAGES -> {
+                            if (filteredLanguages.isEmpty() && uiState.isInitialLibraryLoaded) {
+                                item(key = "empty_languages", contentType = "empty_card") {
+                                    val trimmedQuery = rawSearchQuery.trim()
+                                    val isSearchActive = trimmedQuery.isNotEmpty()
+                                    LibraryEmptyCard(
+                                        title = null,
+                                        message = if (isSearchActive) {
+                                            stringResource(R.string.library_empty_search_query, trimmedQuery)
+                                        } else {
+                                            stringResource(R.string.library_empty_languages)
+                                        },
+                                        showScanCta = false,
+                                        isSearchEmpty = isSearchActive,
+                                        onScanFolderClick = {},
+                                        onImportClick = {},
+                                        onClearSearchClick = if (isSearchActive) onClearSearchImmediate else null
+                                    )
+                                }
+                            } else {
+                                items(
+                                    items = filteredLanguages,
+                                    key = { "lang_${it.language}" },
+                                    contentType = { "language_row" }
+                                ) { item ->
+                                    val onClick = remember(item.language, onOpenDrillDown) {
+                                        { onOpenDrillDown(LibraryDrillDown.Language(item.language)) }
+                                    }
+                                    LanguageCollectionRow(
+                                        item = item,
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
@@ -1583,6 +1650,177 @@ private fun GroupCollectionRow(
 
             Text(
                 text = formatDuration(group.totalDurationMs),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun LanguageCollectionRow(
+    item: LanguageShelfItem,
+    artworkShape: ExpressiveArtworkShape,
+    surfaceColor: Color,
+    border: BorderStroke,
+    onClick: () -> Unit
+) {
+    val artTracks = remember(item.sampleTracks) {
+        item.sampleTracks.filter { it.artworkResId != null || !it.artworkPath.isNullOrBlank() }.take(4)
+    }
+    Surface(
+        onClick = onClick,
+        shape = GroupRowShape,
+        color = surfaceColor,
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .testTag("language_card_${item.language}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when {
+                artTracks.size >= 2 -> {
+                    val collageTracks = remember(artTracks) {
+                        List(4) { idx -> artTracks[idx % artTracks.size] }
+                    }
+                    Surface(
+                        shape = FastListThumbnailShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                ExpressiveArtworkFrame(
+                                    track = collageTracks[0],
+                                    artworkShape = artworkShape,
+                                    isPlaying = false,
+                                    animateScale = false,
+                                    decodeSizePx = 128,
+                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    showHairlineBorder = false,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                )
+                                ExpressiveArtworkFrame(
+                                    track = collageTracks[1],
+                                    artworkShape = artworkShape,
+                                    isPlaying = false,
+                                    animateScale = false,
+                                    decodeSizePx = 128,
+                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    showHairlineBorder = false,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                ExpressiveArtworkFrame(
+                                    track = collageTracks[2],
+                                    artworkShape = artworkShape,
+                                    isPlaying = false,
+                                    animateScale = false,
+                                    decodeSizePx = 128,
+                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    showHairlineBorder = false,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                )
+                                ExpressiveArtworkFrame(
+                                    track = collageTracks[3],
+                                    artworkShape = artworkShape,
+                                    isPlaying = false,
+                                    animateScale = false,
+                                    decodeSizePx = 128,
+                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    showHairlineBorder = false,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+                artTracks.size == 1 -> {
+                    ExpressiveArtworkFrame(
+                        track = artTracks[0],
+                        artworkShape = artworkShape,
+                        isPlaying = false,
+                        animateScale = false,
+                        decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
+                        shapeOverride = null,
+                        showHairlineBorder = true,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+                else -> {
+                    Surface(
+                        shape = FastListThumbnailShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = CadenceIcons.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = item.language,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${item.trackCount} track${if (item.trackCount == 1) "" else "s"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Text(
+                text = formatDuration(item.totalDurationMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                 color = MaterialTheme.colorScheme.outline,
                 maxLines = 1,

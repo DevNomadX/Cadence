@@ -68,6 +68,7 @@ enum class LibraryCategory(val id: String) {
     ARTISTS("artists"),
     FOLDERS("folders"),
     GENRES("genres"),
+    LANGUAGES("languages"),
     PLAYLISTS("playlists"),
     FAVORITES("favorites"),
     RECENT("recent"),
@@ -127,7 +128,8 @@ data class Track(
     val isUserImported: Boolean = true,
     val affinityScore: Float = 0f,
     val moodTags: StableList<SmartMoodTag> = StableList(),
-    val artworkColorArgb: Int = 0
+    val artworkColorArgb: Int = 0,
+    val language: String? = null
 ) {
     /**
      * Returns precomputed persisted [moodTags] when available, or deterministically classifies
@@ -395,6 +397,16 @@ data class TrackGroup(
     val trackCount: Int,
     val totalDurationMs: Long,
     val coverTrack: Track?
+)
+
+@Keep
+@Immutable
+data class LanguageShelfItem(
+    val language: String,
+    val trackCount: Int,
+    val totalDurationMs: Long,
+    val sampleTracks: StableList<Track> = StableList(),
+    val sampleArtworkUri: String? = null
 )
 
 @Immutable

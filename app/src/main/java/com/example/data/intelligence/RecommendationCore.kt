@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import com.example.data.StableList
 import com.example.data.StableMap
 import com.example.data.Track
+import com.example.data.language.SongLanguageDetector
 import com.example.data.toStableList
 import com.example.data.toStableMap
 import java.util.Locale
@@ -53,7 +54,8 @@ class TrackFeatureMatrix(
     val favoriteFlags: IntArray,
     val categoryBitmasks: IntArray,
     val bpmValues: IntArray = IntArray(trackIds.size) { 96 },
-    val artistHashes: IntArray = IntArray(trackIds.size) { it }
+    val artistHashes: IntArray = IntArray(trackIds.size) { it },
+    val languageHashes: IntArray = IntArray(trackIds.size) { 0 }
 ) {
     val size: Int get() = trackIds.size
 
@@ -68,6 +70,7 @@ class TrackFeatureMatrix(
         require(categoryBitmasks.size == n) { "categoryBitmasks size mismatch: ${categoryBitmasks.size} != $n" }
         require(bpmValues.size == n) { "bpmValues size mismatch: ${bpmValues.size} != $n" }
         require(artistHashes.size == n) { "artistHashes size mismatch: ${artistHashes.size} != $n" }
+        require(languageHashes.size == n) { "languageHashes size mismatch: ${languageHashes.size} != $n" }
     }
 
     companion object {
@@ -92,7 +95,8 @@ class TrackFeatureMatrix(
                     favoriteFlags = IntArray(0),
                     categoryBitmasks = IntArray(0),
                     bpmValues = IntArray(0),
-                    artistHashes = IntArray(0)
+                    artistHashes = IntArray(0),
+                    languageHashes = IntArray(0)
                 )
             }
 
@@ -117,6 +121,7 @@ class TrackFeatureMatrix(
             val categories = IntArray(n)
             val bpms = IntArray(n)
             val artists = IntArray(n)
+            val languages = IntArray(n)
 
             for (i in 0 until n) {
                 val t = deduped[i]
@@ -130,6 +135,7 @@ class TrackFeatureMatrix(
                 categories[i] = encodeCategoryBitmask(t)
                 bpms[i] = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else inferDefaultBpm(categories[i])
                 artists[i] = LocalMoodAndAffinityEngine.normalizedArtistKey(t.artist).hashCode()
+                languages[i] = normalizedLanguageHash(t.language)
             }
 
             return TrackFeatureMatrix(
@@ -142,8 +148,17 @@ class TrackFeatureMatrix(
                 favoriteFlags = favorites,
                 categoryBitmasks = categories,
                 bpmValues = bpms,
-                artistHashes = artists
+                artistHashes = artists,
+                languageHashes = languages
             )
+        }
+
+        internal fun normalizedLanguageHash(language: String?): Int {
+            if (!SongLanguageDetector.isConcreteLanguage(language)) return 0
+            val clean = language!!.trim().lowercase(Locale.ROOT)
+            if (clean == SongLanguageDetector.LANGUAGE_INSTRUMENTAL.lowercase(Locale.ROOT)) return 0
+            val h = clean.hashCode()
+            return if (h == 0) 1 else h
         }
 
         internal fun encodeCategoryBitmask(track: Track): Int {
@@ -481,14 +496,17 @@ object RecommendationCore {
             timeOfDay = effectiveTimeOfDay
         )
 
-        // Apply optional contextual tuning, routine mood/tempo profile, category preference, seed anchor, and deterministic rotation
+        val dominantLanguageHash = resolveDominantLanguageHash(matrix)
+
+        // Apply optional contextual tuning, routine mood/tempo profile, category preference, seed anchor, language cohesion, and deterministic rotation
         val effectiveScores = if (
             tuneConfig == null &&
             routineProfile == null &&
             effectivePreferredMask == 0 &&
             seedTrackId == null &&
             excludedTrackIds.isEmpty() &&
-            effectiveRotationSeed == null
+            effectiveRotationSeed == null &&
+            dominantLanguageHash == 0
         ) {
             baseScores
         } else {
@@ -504,11 +522,13 @@ object RecommendationCore {
             }
             val seedMask = if (seedIdx >= 0) matrix.categoryBitmasks[seedIdx] else 0
             val seedBpm = if (seedIdx >= 0) matrix.bpmValues[seedIdx] else 0
+            val seedLangHash = if (seedIdx >= 0) matrix.languageHashes[seedIdx] else 0
 
             for (i in 0 until n) {
                 var s = baseScores[i]
                 val mask = matrix.categoryBitmasks[i]
                 val bpm = matrix.bpmValues[i]
+                val langHash = matrix.languageHashes[i]
 
                 if (effectivePreferredMask != 0) {
                     val overlap = mask and effectivePreferredMask
@@ -555,7 +575,11 @@ object RecommendationCore {
                     } else {
                         if (seedMask != 0 && (mask and seedMask) != 0) s += 0.10f
                         if (seedBpm > 0 && abs(bpm - seedBpm) <= 14) s += 0.08f
+                        if (seedLangHash != 0 && langHash == seedLangHash) s += 0.07f
                     }
+                } else if (dominantLanguageHash != 0 && langHash == dominantLanguageHash) {
+                    // Gentle soft affinity nudge so Daily Picks / Smart Mix feel linguistically cohesive
+                    s += 0.03f
                 }
                 if (excludedTrackIds.isNotEmpty() && matrix.trackIds[i] in excludedTrackIds) {
                     s -= 0.24f
@@ -1715,5 +1739,45 @@ object RecommendationCore {
             }
         }
         return trackIds[a].compareTo(trackIds[b])
+    }
+
+    /**
+     * Resolves the listener's dominant concrete language hash from played or favorited tracks
+     * using zero-boxing primitive arrays. Returns `0` when fewer than 2 engaged tracks share a
+     * concrete language (avoiding spurious nudges on cold-start or single-track libraries).
+     */
+    private fun resolveDominantLanguageHash(matrix: TrackFeatureMatrix): Int {
+        val n = matrix.size
+        if (n < 2) return 0
+        val counts = HashMap<Int, Int>(8)
+        for (i in 0 until n) {
+            val langHash = matrix.languageHashes[i]
+            if (langHash == 0) continue
+            val weight = (if (matrix.favoriteFlags[i] != 0) 2 else 0) +
+                matrix.completedPlayCounts[i].coerceAtMost(5) +
+                (if (matrix.playCounts[i] > 0) 1 else 0)
+            if (weight > 0) {
+                counts[langHash] = (counts[langHash] ?: 0) + weight
+            }
+        }
+        var bestHash = 0
+        var bestWeight = 0
+        var engagedWithBest = 0
+        for ((hash, weight) in counts) {
+            if (weight > bestWeight || (weight == bestWeight && hash < bestHash)) {
+                bestHash = hash
+                bestWeight = weight
+            }
+        }
+        if (bestHash == 0 || bestWeight < 2) return 0
+        for (i in 0 until n) {
+            if (matrix.languageHashes[i] == bestHash &&
+                (matrix.favoriteFlags[i] != 0 || matrix.playCounts[i] > 0 || matrix.completedPlayCounts[i] > 0)
+            ) {
+                engagedWithBest++
+                if (engagedWithBest >= 2) return bestHash
+            }
+        }
+        return 0
     }
 }

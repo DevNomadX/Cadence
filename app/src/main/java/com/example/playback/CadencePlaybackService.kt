@@ -10,16 +10,23 @@ import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.metadata.id3.BinaryFrame
+import androidx.media3.extractor.metadata.id3.CommentFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
 import com.example.data.PreferencesRepository
+import com.example.data.lyrics.EmbeddedLyricsExtractor
+import com.example.data.lyrics.OfflineLyricsLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -222,6 +229,60 @@ class CadencePlaybackService : MediaSessionService() {
                 cancelGapDelay()
                 crossfadeVolumeScale = 1.0f
                 applyEffectiveVolume()
+            }
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onMetadata(metadata: Metadata) {
+            val trackId = exoPlayer?.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+            for (i in 0 until metadata.length()) {
+                when (val entry = metadata.get(i)) {
+                    is VorbisComment -> {
+                        val key = entry.key.trim().uppercase()
+                        if (key == "LYRICS" || key == "UNSYNCEDLYRICS" || key == "SYNCEDLYRICS" ||
+                            key == "LYRIC" || key.startsWith("LYRICS-")
+                        ) {
+                            OfflineLyricsLoader.cacheMedia3MetadataLyrics(trackId, entry.value, "Embedded")
+                        }
+                    }
+
+                    is TextInformationFrame -> {
+                        val id = entry.id.uppercase()
+                        val desc = entry.description.orEmpty().trim().uppercase()
+                        val isLyricsFrame = id == "USLT" || id == "ULT" ||
+                            (id == "TXXX" && (desc == "LYRICS" || desc == "UNSYNCEDLYRICS" ||
+                                desc == "SYNCEDLYRICS" || desc == "LYRIC"))
+                        if (isLyricsFrame) {
+                            val combined = entry.values.joinToString("\n").trim()
+                            if (combined.isNotEmpty()) {
+                                OfflineLyricsLoader.cacheMedia3MetadataLyrics(trackId, combined, "Embedded")
+                            }
+                        }
+                    }
+
+                    is CommentFrame -> {
+                        val desc = entry.description.trim().uppercase()
+                        if (desc == "LYRICS" || desc == "UNSYNCEDLYRICS" || desc == "SYNCEDLYRICS") {
+                            OfflineLyricsLoader.cacheMedia3MetadataLyrics(trackId, entry.text, "Embedded")
+                        }
+                    }
+
+                    is BinaryFrame -> {
+                        when (entry.id.uppercase()) {
+                            "USLT" -> {
+                                EmbeddedLyricsExtractor.parseId3UsltPayload(entry.data)?.let { text ->
+                                    OfflineLyricsLoader.cacheMedia3MetadataLyrics(trackId, text, "Embedded")
+                                }
+                            }
+
+                            "SYLT" -> {
+                                EmbeddedLyricsExtractor.parseId3SyltPayload(entry.data)?.let { lines ->
+                                    OfflineLyricsLoader.cacheMedia3SyncedLines(trackId, lines, "Embedded SYLT")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

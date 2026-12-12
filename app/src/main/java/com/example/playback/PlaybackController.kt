@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -17,6 +18,7 @@ import com.example.data.Track
 import com.example.data.intelligence.RawPlaybackEvent
 import com.example.data.intelligence.SignalProcessor
 import com.example.data.intelligence.SignalType
+import com.example.data.lyrics.OfflineLyricsLoader
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -188,6 +190,19 @@ class PlaybackController(
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             syncFromPlayer()
+        }
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            val trackId = controller?.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
+            val extras = mediaMetadata.extras ?: return
+            val candidateKeys = arrayOf("lyrics", "LYRICS", "USLT", "UNSYNCEDLYRICS", "SYNCEDLYRICS")
+            for (key in candidateKeys) {
+                val raw = extras.getString(key)?.trim()
+                if (!raw.isNullOrEmpty()) {
+                    OfflineLyricsLoader.cacheMedia3MetadataLyrics(trackId, raw, "Embedded")
+                    return
+                }
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {

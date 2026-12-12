@@ -61,6 +61,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.LanguageShelfItem
 import com.example.data.LibraryCategory
 import com.example.data.LibrarySortOrder
 import com.example.data.PlaylistSummary
@@ -262,6 +263,8 @@ internal fun LibraryBentoHubGrid(
     artistCount: Int,
     folderCount: Int,
     onOpenCategory: (LibraryCategory) -> Unit,
+    languageCount: Int = 0,
+    topLanguageNames: StableList<String> = StableList(),
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -300,6 +303,21 @@ internal fun LibraryBentoHubGrid(
         folderCount
     )
     val recentSubtitle = stringResource(R.string.library_bento_recent_subtitle)
+    val languagesCountLabel = if (languageCount <= 0) {
+        stringResource(R.string.library_bento_languages_empty)
+    } else {
+        stringResource(
+            if (languageCount == 1) R.string.library_bento_languages_singular else R.string.library_bento_languages_plural,
+            languageCount
+        )
+    }
+    val languagesSubtitle = remember(languagesCountLabel, languageCount, topLanguageNames) {
+        if (languageCount > 0 && topLanguageNames.isNotEmpty()) {
+            "$languagesCountLabel • ${topLanguageNames.joinToString(", ")}"
+        } else {
+            languagesCountLabel
+        }
+    }
 
     val onOpenFavorites = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.FAVORITES) } }
     val onOpenPlaylists = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.PLAYLISTS) } }
@@ -307,6 +325,7 @@ internal fun LibraryBentoHubGrid(
     val onOpenArtists = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.ARTISTS) } }
     val onOpenFolders = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.FOLDERS) } }
     val onOpenRecent = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.RECENT) } }
+    val onOpenLanguages = remember(onOpenCategory) { { onOpenCategory(LibraryCategory.LANGUAGES) } }
 
     Column(
         modifier = modifier
@@ -410,6 +429,20 @@ internal fun LibraryBentoHubGrid(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        LibraryBentoCard(
+            title = stringResource(R.string.library_tab_languages),
+            subtitle = languagesSubtitle,
+            icon = CadenceIcons.Language,
+            badgeBackground = primaryBadgeBg,
+            badgeIconTint = colorScheme.primary,
+            cardSurface = cardSurface,
+            cardBorder = cardBorder,
+            onClick = onOpenLanguages,
+            cardTestTag = "library_bento_languages",
+            subtitleTestTag = "library_bento_subtitle_languages",
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -854,9 +887,10 @@ internal fun LibrarySearchCollectionsStrip(
     albums: StableList<TrackGroup>,
     artists: StableList<TrackGroup>,
     onOpenDrillDown: (LibraryDrillDown) -> Unit,
+    languages: StableList<LanguageShelfItem> = StableList(),
     modifier: Modifier = Modifier
 ) {
-    val chips = remember(playlists, albums, artists) {
+    val chips = remember(playlists, albums, artists, languages) {
         buildList {
             playlists.take(4).forEach { pl ->
                 add(
@@ -866,6 +900,17 @@ internal fun LibrarySearchCollectionsStrip(
                         kindLabel = "Playlist",
                         icon = CadenceIcons.QueueMusic,
                         drillDown = LibraryDrillDown.Playlist(pl.id, pl.name)
+                    )
+                )
+            }
+            languages.take(4).forEach { lang ->
+                add(
+                    SearchCollectionChip(
+                        key = "lang_${lang.language}",
+                        title = lang.language,
+                        kindLabel = "Language",
+                        icon = CadenceIcons.Language,
+                        drillDown = LibraryDrillDown.Language(lang.language)
                     )
                 )
             }

@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
+import com.example.data.LanguageShelfItem
 import com.example.data.LibraryCategory
 import com.example.data.LibrarySortOrder
 import com.example.data.PlaylistSummary
@@ -113,6 +114,10 @@ sealed interface LibraryDrillDown {
     @Immutable
     data class Genre(val genreName: String) : LibraryDrillDown
 
+    @Keep
+    @Immutable
+    data class Language(val languageName: String) : LibraryDrillDown
+
     @Immutable
     data class Playlist(val playlistId: Long, val playlistName: String) : LibraryDrillDown
 }
@@ -165,6 +170,7 @@ data class LibraryUiState(
     val artists: StableList<TrackGroup> = StableList(),
     val folders: StableList<TrackGroup> = StableList(),
     val genres: StableList<TrackGroup> = StableList(),
+    val languages: StableList<LanguageShelfItem> = StableList(),
     val playlists: StableList<PlaylistSummary> = StableList(),
     val savedFolderCount: Int = 0,
     val category: LibraryCategory = LibraryCategory.OVERVIEW,
@@ -488,6 +494,10 @@ class PlayerViewModel private constructor(
                 allTracks.filter { it.genre.trim() == drill.genreName },
                 inputs.sortOrder
             )
+            is LibraryDrillDown.Language -> LibraryRepository.sortTracks(
+                allTracks.filter { it.language?.trim() == drill.languageName },
+                inputs.sortOrder
+            )
             is LibraryDrillDown.Playlist -> inputs.playlistTracks
         }
 
@@ -500,6 +510,7 @@ class PlayerViewModel private constructor(
             artists = LibraryRepository.groupArtists(matchingTracks).toStableList(),
             folders = LibraryRepository.groupFolders(matchingTracks).toStableList(),
             genres = LibraryRepository.groupGenres(matchingTracks).toStableList(),
+            languages = LibraryRepository.groupLanguages(matchingTracks).toStableList(),
             playlists = filteredPlaylists.toStableList(),
             savedFolderCount = savedFolders.size,
             category = inputs.category,
@@ -799,6 +810,9 @@ class PlayerViewModel private constructor(
                 }
                 startupSyncCompleted = true
                 restorePlaybackSessionIfIdle()
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { libraryRepo.backfillMissingLanguages() }
+                }
                 scheduleStage2Enrichment()
             }
         }
@@ -999,13 +1013,26 @@ class PlayerViewModel private constructor(
     fun loadLyricsForTrack(track: Track) {
         val existing = _lyricsState.value
         if (existing is LyricsUiState.Available && existing.lyrics.trackId == track.id) return
-        if (existing is LyricsUiState.Empty && existing.trackId == track.id) return
+        if (existing is LyricsUiState.Empty &&
+            existing.trackId == track.id &&
+            !OfflineLyricsLoader.hasMedia3CachedLyrics(track.id)
+        ) return
 
         lyricsLoadJob?.cancel()
         _lyricsState.value = LyricsUiState.Loading(track.id)
         lyricsLoadJob = viewModelScope.launch {
             val loaded = OfflineLyricsLoader.loadLyricsForTrack(getApplication(), track)
             _lyricsState.value = if (loaded != null && loaded.lines.isNotEmpty()) {
+                val lyricsBody = loaded.lines.joinToString("\n") { it.text }
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        libraryRepo.refineTrackLanguageFromLyrics(
+                            track = track,
+                            lyricsText = lyricsBody,
+                            embeddedLanguageTag = loaded.embeddedLanguageTag
+                        )
+                    }
+                }
                 LyricsUiState.Available(loaded)
             } else {
                 LyricsUiState.Empty(trackId = track.id, trackTitle = track.title)

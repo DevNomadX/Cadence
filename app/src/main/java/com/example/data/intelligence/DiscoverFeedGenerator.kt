@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import com.example.data.StableList
 import com.example.data.StableMap
 import com.example.data.Track
+import com.example.data.language.SongLanguageDetector
 import com.example.data.toStableList
 import com.example.data.toStableMap
 import java.util.Locale
@@ -691,6 +692,10 @@ internal class DiscoverFeedGenerator(
         val anchorMood = primaryMoodById[anchor.id] ?: "calm"
         val anchorArtist = anchor.artist.trim().lowercase(Locale.ROOT)
         val anchorGenre = anchor.genre.trim().lowercase(Locale.ROOT)
+        val anchorLanguage = anchor.language?.trim()?.takeIf {
+            SongLanguageDetector.isConcreteLanguage(it) &&
+                !it.equals(SongLanguageDetector.LANGUAGE_INSTRUMENTAL, ignoreCase = true)
+        }
 
         val others = tracks.filterNot { it.id == anchor.id }.ifEmpty { tracks }
         val scored = others.map { t ->
@@ -702,6 +707,8 @@ internal class DiscoverFeedGenerator(
             val sameArtist = anchorArtist.isNotEmpty() &&
                 anchorArtist != "unknown artist" &&
                 t.artist.trim().lowercase(Locale.ROOT) == anchorArtist
+            val sameLanguage = anchorLanguage != null &&
+                t.language?.trim()?.equals(anchorLanguage, ignoreCase = true) == true
 
             val breakdown = affinityBreakdown(t, nowMs, skippedSet)
             val score = safeFinite(
@@ -709,6 +716,7 @@ internal class DiscoverFeedGenerator(
                     bpmScore * 0.24 +
                     (if (sameGenre) 0.26 else 0.0) +
                     (if (sameArtist) 0.20 else 0.0) +
+                    (if (sameLanguage) 0.12 else 0.0) +
                     breakdown.completionSignal.toDouble() * 0.25 +
                     breakdown.recencyAdjustment.toDouble() * 0.55 -
                     breakdown.skipPenalty.toDouble() * 0.65
@@ -728,6 +736,8 @@ internal class DiscoverFeedGenerator(
                     t.artist.trim().lowercase(Locale.ROOT) == anchorArtist -> "Same artist"
                 anchorGenre.isNotEmpty() &&
                     t.genre.trim().lowercase(Locale.ROOT) == anchorGenre -> t.genre
+                anchorLanguage != null &&
+                    t.language?.trim()?.equals(anchorLanguage, ignoreCase = true) == true -> anchorLanguage
                 abs(tBpm - anchorBpm) <= 12 -> "$tBpm BPM match"
                 else -> "${(primaryMoodById[t.id] ?: anchorMood).replaceFirstChar { it.uppercase() }} vibe"
             }

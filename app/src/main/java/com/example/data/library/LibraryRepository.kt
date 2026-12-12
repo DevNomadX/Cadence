@@ -3,6 +3,7 @@ package com.example.data.library
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.example.data.LanguageShelfItem
 import com.example.data.LibrarySortOrder
 import com.example.data.PlaylistSummary
 import com.example.data.PreferencesRepository
@@ -10,6 +11,7 @@ import com.example.data.SavedFolderItem
 import com.example.data.Track
 import com.example.data.TrackGroup
 import com.example.data.db.CadenceDatabase
+import com.example.data.db.LanguageCategory
 import com.example.data.db.PlaylistEntity
 import com.example.data.db.PlaylistTrackEntity
 import com.example.data.intelligence.PlaybackSignal
@@ -18,6 +20,8 @@ import com.example.data.intelligence.RecommendationCore
 import com.example.data.intelligence.RecommendationSnapshotRepository
 import com.example.data.intelligence.SignalProcessor
 import com.example.data.intelligence.SignalType
+import com.example.data.language.SongLanguageDetector
+import com.example.data.toStableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +74,16 @@ class LibraryRepository(
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(Dispatchers.Default)
     }
+
+    val languagesFlow: Flow<List<LanguageCategory>> by lazy {
+        trackDao.observeLanguagesWithCounts()
+            .flowOn(Dispatchers.Default)
+    }
+
+    fun observeTracksByLanguage(language: String): Flow<List<Track>> =
+        trackDao.observeTracksByLanguage(language)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
     val playlistsFlow: Flow<List<PlaylistSummary>> by lazy {
         combine(
@@ -138,6 +152,36 @@ class LibraryRepository(
     }
 
     suspend fun runBackgroundEnrichment(): Int = scanner.runStage2BackgroundEnrichment()
+
+    suspend fun backfillMissingLanguages(): Int = scanner.backfillMissingLanguages()
+
+    /**
+     * Re-evaluates a track's language once embedded or sidecar `.lrc` lyrics are loaded,
+     * persisting the refined language into Room if it upgrades the current classification.
+     */
+    suspend fun refineTrackLanguageFromLyrics(
+        track: Track,
+        lyricsText: String,
+        embeddedLanguageTag: String? = null
+    ): String? = withContext(Dispatchers.IO) {
+        if (lyricsText.isBlank() && embeddedLanguageTag.isNullOrBlank()) return@withContext null
+        val detected = SongLanguageDetector.detect(
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            lyricsText = lyricsText,
+            embeddedLanguageTag = embeddedLanguageTag,
+            genre = track.genre,
+            folderName = track.folderName
+        )
+        val current = trackDao.getTrackById(track.id)?.language ?: track.language
+        if (current.isNullOrBlank() || SongLanguageDetector.shouldUpgradeLanguage(current, detected)) {
+            trackDao.updateTrackLanguage(track.id, detected)
+            detected
+        } else {
+            null
+        }
+    }
 
     suspend fun pruneAllFolderTracksIfNoScope(): Int = withContext(Dispatchers.IO) {
         val toRemove = trackDao.getAllTracksOnce()
@@ -412,5 +456,35 @@ class LibraryRepository(
                     )
                 }
                 .sortedBy { it.title.lowercase() }
+
+        fun groupLanguages(tracks: List<Track>): List<LanguageShelfItem> =
+            tracks.filter { !it.language.isNullOrBlank() }
+                .groupBy { it.language!!.trim() }
+                .entries
+                .map { (lang, list) ->
+                    val artCandidates = list
+                        .filter { it.artworkResId != null || !it.artworkPath.isNullOrBlank() }
+                        .distinctBy { it.artworkPath ?: it.artworkResId?.toString() ?: it.id }
+                        .take(4)
+                    val sampleTracks = if (artCandidates.isNotEmpty()) {
+                        artCandidates
+                    } else {
+                        list.take(4)
+                    }
+                    LanguageShelfItem(
+                        language = lang,
+                        trackCount = list.size,
+                        totalDurationMs = list.sumOf { it.durationMs },
+                        sampleTracks = sampleTracks.toStableList(),
+                        sampleArtworkUri = artCandidates.firstOrNull()?.artworkPath
+                    )
+                }
+                .sortedWith(
+                    compareBy<LanguageShelfItem> {
+                        it.language.equals(SongLanguageDetector.LANGUAGE_UNKNOWN, ignoreCase = true)
+                    }
+                        .thenByDescending { it.trackCount }
+                        .thenBy { it.language.lowercase() }
+                )
     }
 }

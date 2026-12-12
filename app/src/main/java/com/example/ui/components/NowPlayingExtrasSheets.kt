@@ -10,28 +10,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,24 +31,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.Track
-import com.example.data.formatDuration
-import com.example.data.lyrics.LyricsUiState
 import com.example.playback.AudioOutputDevice
 import com.example.playback.AudioOutputRouteType
 import com.example.playback.AudioOutputState
-import com.example.playback.PlaybackProgress
 import com.example.ui.icons.CadenceIcons
-import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 val PLAYBACK_SPEED_OPTIONS: List<Float> = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 
@@ -213,216 +195,6 @@ fun AudioOutputSheetContent(
                 text = stringResource(R.string.audio_output_open_sound_settings),
                 style = MaterialTheme.typography.labelLarge
             )
-        }
-    }
-}
-
-/**
- * Offline Lyrics modal sheet showing embedded tags or matching `.lrc` sidecar files
- * loaded strictly on Dispatchers.IO, with synced line highlighting and clean empty fallback.
- */
-@Composable
-fun LyricsSheetContent(
-    track: Track,
-    lyricsState: LyricsUiState,
-    progressFlow: StateFlow<PlaybackProgress>,
-    onSeekToMs: (Long) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp)
-            .testTag("lyrics_sheet"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = CadenceIcons.Lyrics,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (lyricsState is LyricsUiState.Available && lyricsState.lyrics.sourceLabel.isNotBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiaryContainer
-                ) {
-                    Text(
-                        text = lyricsState.lyrics.sourceLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-
-        when (lyricsState) {
-            is LyricsUiState.Idle,
-            is LyricsUiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
-                }
-            }
-
-            is LyricsUiState.Empty -> {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("lyrics_empty_state")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = CadenceIcons.Lyrics,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.lyrics_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.lyrics_empty_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            is LyricsUiState.Available -> {
-                val lyrics = lyricsState.lyrics
-                val listState = rememberLazyListState()
-                val activeLineIndexFlow = remember(progressFlow, lyrics) {
-                    progressFlow.map { progress ->
-                        if (!lyrics.isSynced) {
-                            -1
-                        } else {
-                            val pos = progress.positionMs
-                            var active = -1
-                            for (i in lyrics.lines.indices) {
-                                val ts = lyrics.lines[i].timestampMs ?: continue
-                                if (ts <= pos + 150L) active = i else break
-                            }
-                            active
-                        }
-                    }.distinctUntilChanged()
-                }
-                val activeIndex by activeLineIndexFlow.collectAsStateWithLifecycle(initialValue = -1)
-
-                LaunchedEffect(activeIndex) {
-                    if (activeIndex >= 0 && activeIndex < lyrics.lines.size) {
-                        listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-                    }
-                }
-
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 200.dp, max = 420.dp)
-                        .testTag("lyrics_lines_list"),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(
-                        items = lyrics.lines,
-                        key = { idx, line -> "lyric_${idx}_${line.timestampMs ?: -1L}" },
-                        contentType = { _, _ -> "lyric_line" }
-                    ) { idx, line ->
-                        val isActive = lyrics.isSynced && idx == activeIndex
-                        val clickableModifier = if (line.timestampMs != null) {
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSeekToMs(line.timestampMs) }
-                        } else {
-                            Modifier
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(clickableModifier)
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (line.timestampMs != null) {
-                                Text(
-                                    text = formatDuration(line.timestampMs),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                                    color = if (isActive) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            Text(
-                                text = line.text,
-                                style = if (isActive) {
-                                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                } else {
-                                    MaterialTheme.typography.bodyLarge
-                                },
-                                color = if (isActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else if (!lyrics.isSynced) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

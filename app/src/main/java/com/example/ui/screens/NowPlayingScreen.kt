@@ -508,7 +508,9 @@ fun NowPlayingScreen(
                 track = currentTrack,
                 lyricsState = lyricsState,
                 progressFlow = progressFlow,
-                onSeekToMs = onSeekToMs
+                onSeekToMs = onSeekToMs,
+                isPlaying = uiState.isPlaying,
+                playbackSpeed = uiState.playbackSpeed
             )
         }
     }

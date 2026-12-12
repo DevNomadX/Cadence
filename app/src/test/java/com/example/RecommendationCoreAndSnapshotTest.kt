@@ -619,9 +619,9 @@ class RecommendationCoreAndSnapshotTest {
         rawHelper.writableDatabase.close()
         rawHelper.close()
 
-        // 2. Open with Room at version 5 using MIGRATION_4_5 (strictly WITHOUT destructive fallback!)
+        // 2. Open with Room at current version using MIGRATION_4_5 -> MIGRATION_5_6 (strictly WITHOUT destructive fallback!)
         val migratedDb = Room.databaseBuilder(context, CadenceDatabase::class.java, dbName)
-            .addMigrations(CadenceDatabase.MIGRATION_4_5)
+            .addMigrations(CadenceDatabase.MIGRATION_4_5, CadenceDatabase.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 

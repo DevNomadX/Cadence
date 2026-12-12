@@ -17,6 +17,7 @@ import com.example.data.db.TrackDao
 import com.example.data.db.TrackEntity
 import com.example.data.intelligence.LocalMoodAndAffinityEngine
 import com.example.data.intelligence.SmartMoodTag
+import com.example.data.language.SongLanguageDetector
 import com.example.data.resolveAudioCodecLabel
 import com.example.ui.theme.ExpressivePalette
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,8 @@ class LocalLibraryScanner(
      */
     suspend fun runStage2BackgroundEnrichment(batchSize: Int = AudioMetadataEnricher.DEFAULT_BATCH_SIZE): Int =
         enricher.enrichPendingTracks(batchSize = batchSize)
+
+    suspend fun backfillMissingLanguages(): Int = enricher.backfillMissingLanguages()
 
     /**
      * Strictly folder-scoped sync used on startup, `onResume`, `FileObserver`/`ContentObserver`
@@ -586,6 +589,18 @@ class LocalLibraryScanner(
                     localUriString = uriStr
                 )
 
+                val detectedLanguage = if (SongLanguageDetector.isConcreteLanguage(existing?.language)) {
+                    existing?.language
+                } else {
+                    SongLanguageDetector.detect(
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        genre = genre,
+                        folderName = folderName
+                    )
+                }
+
                 val baseEntity = TrackEntity(
                     id = existing?.id ?: "ms_$mediaId",
                     title = title,
@@ -616,7 +631,8 @@ class LocalLibraryScanner(
                     isUserImported = true,
                     dedupeKey = dedupeKey,
                     moodTags = SmartMoodTag.encode(fastTags),
-                    artworkColorArgb = existing?.artworkColorArgb ?: 0
+                    artworkColorArgb = existing?.artworkColorArgb ?: 0,
+                    language = detectedLanguage
                 )
                 val affinity = LocalMoodAndAffinityEngine.computeLocalAffinity(baseEntity.toDomain()).score
                 knownDedupeKeys += dedupeKey
@@ -670,6 +686,18 @@ class LocalLibraryScanner(
             localUriString = uriStr
         )
 
+        val detectedLanguage = if (SongLanguageDetector.isConcreteLanguage(existing?.language)) {
+            existing?.language
+        } else {
+            SongLanguageDetector.detect(
+                title = meta.title,
+                artist = meta.artist,
+                album = meta.album,
+                genre = meta.genre,
+                folderName = folderName
+            )
+        }
+
         val baseEntity = TrackEntity(
             id = existing?.id ?: "local_${sha256Id(walked.normalizedPath)}",
             title = meta.title,
@@ -700,7 +728,8 @@ class LocalLibraryScanner(
             isUserImported = true,
             dedupeKey = TrackEntity.buildDedupeKey(meta.title, meta.artist, meta.durationMs),
             moodTags = SmartMoodTag.encode(tags),
-            artworkColorArgb = cachedArt?.dominantColorArgb ?: existing?.artworkColorArgb ?: 0
+            artworkColorArgb = cachedArt?.dominantColorArgb ?: existing?.artworkColorArgb ?: 0,
+            language = detectedLanguage
         )
         val affinity = LocalMoodAndAffinityEngine.computeLocalAffinity(baseEntity.toDomain()).score
         return baseEntity.copy(affinityScore = affinity)
@@ -1232,6 +1261,14 @@ class LocalLibraryScanner(
                 localUriString = uriStr
             )
 
+            val detectedLanguage = SongLanguageDetector.detect(
+                title = title,
+                artist = artist,
+                album = album,
+                genre = genre,
+                folderName = folderName
+            )
+
             val baseEntity = TrackEntity(
                 id = "local_${sha256Id(uriStr)}",
                 title = title,
@@ -1260,7 +1297,8 @@ class LocalLibraryScanner(
                 isUserImported = true,
                 dedupeKey = TrackEntity.buildDedupeKey(title, artist, durationMs),
                 moodTags = SmartMoodTag.encode(computedTags),
-                artworkColorArgb = cachedArt.dominantColorArgb
+                artworkColorArgb = cachedArt.dominantColorArgb,
+                language = detectedLanguage
             )
             val initialAffinity = LocalMoodAndAffinityEngine.computeLocalAffinity(baseEntity.toDomain()).score
             baseEntity.copy(affinityScore = initialAffinity)

@@ -13,6 +13,8 @@ import com.example.data.db.TrackDao
 import com.example.data.db.TrackEntity
 import com.example.data.intelligence.LocalMoodAndAffinityEngine
 import com.example.data.intelligence.SmartMoodTag
+import com.example.data.language.SongLanguageDetector
+import com.example.data.lyrics.EmbeddedLyricsExtractor
 import com.example.data.resolveAudioCodecLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -279,6 +281,27 @@ class AudioMetadataEnricher(
                         moodTags = encodedTags,
                         affinityScore = affinity
                     )
+
+                    if (entity.language.isNullOrBlank() ||
+                        entity.language.equals(SongLanguageDetector.LANGUAGE_UNKNOWN, ignoreCase = true)
+                    ) {
+                        val embeddedTag = entity.localUriString?.let {
+                            runCatching { EmbeddedLyricsExtractor.extractEmbeddedLanguageTag(context, it) }.getOrNull()
+                        }
+                        val detected = SongLanguageDetector.detect(
+                            title = entity.title,
+                            artist = entity.artist,
+                            album = entity.album,
+                            embeddedLanguageTag = embeddedTag,
+                            genre = entity.genre,
+                            folderName = entity.folderName
+                        )
+                        if (entity.language.isNullOrBlank() ||
+                            SongLanguageDetector.shouldUpgradeLanguage(entity.language, detected)
+                        ) {
+                            trackDao.updateTrackLanguage(entity.id, detected)
+                        }
+                    }
                     enrichedCount++
                 }
                 // Yield between small batches so playback and UI frames remain priority
@@ -288,12 +311,45 @@ class AudioMetadataEnricher(
         }
     }
 
+    /**
+     * One-time background backfill for existing tracks where `language IS NULL`
+     * (for example after upgrading from Cadence v1.0.0 via Room `MIGRATION_5_6`).
+     */
+    suspend fun backfillMissingLanguages(batchSize: Int = 24): Int = withContext(Dispatchers.IO) {
+        val missing = trackDao.getTracksMissingLanguage()
+        if (missing.isEmpty()) return@withContext 0
+
+        var updatedCount = 0
+        for (batch in missing.chunked(batchSize.coerceAtLeast(1))) {
+            currentCoroutineContext().ensureActive()
+            for (entity in batch) {
+                currentCoroutineContext().ensureActive()
+                val embeddedTag = entity.localUriString?.let {
+                    runCatching { EmbeddedLyricsExtractor.extractEmbeddedLanguageTag(context, it) }.getOrNull()
+                }
+                val detected = SongLanguageDetector.detect(
+                    title = entity.title,
+                    artist = entity.artist,
+                    album = entity.album,
+                    embeddedLanguageTag = embeddedTag,
+                    genre = entity.genre,
+                    folderName = entity.folderName
+                )
+                trackDao.updateTrackLanguage(entity.id, detected)
+                updatedCount++
+            }
+            yield()
+        }
+        updatedCount
+    }
+
     private fun needsEnrichment(entity: TrackEntity): Boolean =
         entity.sampleRateHz == 0 ||
             (entity.bitDepth == 0 && (entity.codec in Track.LOSSLESS_CODECS || entity.codec == "M4A")) ||
             entity.codec.isBlank() ||
             entity.codec == "M4A" ||
             entity.moodTags.isBlank() ||
+            entity.language.isNullOrBlank() ||
             (entity.artworkColorArgb == 0 && !entity.artworkPath.isNullOrBlank())
 
     companion object {

@@ -21,7 +21,8 @@ import com.example.ui.theme.ExpressivePalette
         Index(value = ["dedupeKey"]),
         Index(value = ["dateAdded"]),
         Index(value = ["playCount"]),
-        Index(value = ["lastPlayedAt"])
+        Index(value = ["lastPlayedAt"]),
+        Index(value = ["language"])
     ]
 )
 data class TrackEntity(
@@ -55,7 +56,8 @@ data class TrackEntity(
     val dedupeKey: String,
     val affinityScore: Float = 0f,
     val moodTags: String = "",
-    val artworkColorArgb: Int = 0
+    val artworkColorArgb: Int = 0,
+    val language: String? = null
 ) {
     fun toDomain(): Track = Track(
         id = id,
@@ -89,7 +91,8 @@ data class TrackEntity(
         isUserImported = isUserImported,
         affinityScore = affinityScore,
         moodTags = SmartMoodTag.decode(moodTags),
-        artworkColorArgb = artworkColorArgb
+        artworkColorArgb = artworkColorArgb,
+        language = language
     )
 
     companion object {
@@ -131,7 +134,8 @@ data class TrackEntity(
             dedupeKey = buildDedupeKey(track.title, track.artist, track.durationMs),
             affinityScore = track.affinityScore,
             moodTags = SmartMoodTag.encode(track.moodTags),
-            artworkColorArgb = track.artworkColorArgb
+            artworkColorArgb = track.artworkColorArgb,
+            language = track.language
         )
     }
 }
