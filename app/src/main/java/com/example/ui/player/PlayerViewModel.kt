@@ -1018,14 +1018,23 @@ class PlayerViewModel private constructor(
             !OfflineLyricsLoader.hasMedia3CachedLyrics(track.id)
         ) return
 
+        // Pure in-memory LRU hit (zero disk/extractor I/O) avoids Loading -> Available flash
+        // during the ModalBottomSheet opening animation.
+        val cached = OfflineLyricsLoader.peekCachedLyrics(track)
+        if (cached != null && cached.lines.isNotEmpty()) {
+            lyricsLoadJob?.cancel()
+            _lyricsState.value = LyricsUiState.Available(cached)
+            return
+        }
+
         lyricsLoadJob?.cancel()
         _lyricsState.value = LyricsUiState.Loading(track.id)
         lyricsLoadJob = viewModelScope.launch {
             val loaded = OfflineLyricsLoader.loadLyricsForTrack(getApplication(), track)
             _lyricsState.value = if (loaded != null && loaded.lines.isNotEmpty()) {
-                val lyricsBody = loaded.lines.joinToString("\n") { it.text }
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching {
+                        val lyricsBody = loaded.lines.joinToString("\n") { it.text }
                         libraryRepo.refineTrackLanguageFromLyrics(
                             track = track,
                             lyricsText = lyricsBody,
@@ -1043,6 +1052,12 @@ class PlayerViewModel private constructor(
     fun seekToMs(positionMs: Long) {
         playbackController.seekTo(positionMs)
     }
+
+    fun setLyricsSyncActive(active: Boolean) {
+        playbackController.setHighFrequencyPolling(active)
+    }
+
+    fun queryLivePlaybackPositionMs(): Long = playbackController.queryLivePositionMs()
 
     fun toggleShuffle() {
         val next = !nowPlayingState.value.shuffleEnabled

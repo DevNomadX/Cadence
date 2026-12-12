@@ -31,6 +31,9 @@ data class LyricLine(
     val startTimeMs: Long?
         get() = timestampMs
 
+    val endTimeMs: Long?
+        get() = endTimestampMs
+
     val isWordSynced: Boolean
         get() = words.isNotEmpty()
 }
@@ -378,13 +381,15 @@ object LyricsParser {
     private fun finalizeLineAndWordEndTimes(sortedLines: List<LyricLine>): List<LyricLine> {
         return sortedLines.mapIndexed { idx, line ->
             val nextLineStart = sortedLines.getOrNull(idx + 1)?.timestampMs
-            val resolvedLineEnd = line.endTimestampMs ?: nextLineStart
+            val explicitEnd = line.endTimestampMs?.takeIf { it > 0L && it >= (line.timestampMs ?: 0L) }
+            val resolvedLineEnd = explicitEnd ?: nextLineStart ?: Long.MAX_VALUE
 
             if (line.words.isEmpty()) {
                 line.copy(endTimestampMs = resolvedLineEnd)
             } else {
                 val lastWord = line.words.last()
-                val resolvedLastWordEnd = lastWord.endTimeMs ?: run {
+                val explicitLastWordEnd = lastWord.endTimeMs?.takeIf { it > lastWord.startTimeMs }
+                val resolvedLastWordEnd = explicitLastWordEnd ?: run {
                     val inferred = if (nextLineStart != null && nextLineStart > lastWord.startTimeMs) {
                         minOf(nextLineStart, lastWord.startTimeMs + MAX_INFERRED_WORD_DURATION_MS)
                     } else {
@@ -401,8 +406,14 @@ object LyricsParser {
                     line.words
                 }
 
+                val finalLineEnd = when {
+                    explicitEnd != null -> maxOf(explicitEnd, resolvedLastWordEnd)
+                    nextLineStart != null -> maxOf(nextLineStart, resolvedLastWordEnd)
+                    else -> Long.MAX_VALUE
+                }
+
                 line.copy(
-                    endTimestampMs = resolvedLineEnd ?: resolvedLastWordEnd,
+                    endTimestampMs = finalLineEnd,
                     words = updatedWords
                 )
             }

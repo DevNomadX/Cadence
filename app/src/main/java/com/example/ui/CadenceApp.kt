@@ -663,6 +663,8 @@ fun CadenceApp(
                             lyricsStateFlow = viewModel.lyricsState,
                             onRequestLyrics = viewModel::loadLyricsForTrack,
                             onSeekToMs = viewModel::seekToMs,
+                            onLyricsVisibilityChanged = viewModel::setLyricsSyncActive,
+                            onQueryLivePositionMs = viewModel::queryLivePlaybackPositionMs,
                             dismissDragModifier = dismissDragModifier
                         )
                     }

@@ -49,10 +49,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,6 +149,8 @@ fun NowPlayingScreen(
     lyricsStateFlow: StateFlow<LyricsUiState> = DefaultLyricsFlow,
     onRequestLyrics: (Track) -> Unit = {},
     onSeekToMs: (Long) -> Unit = {},
+    onLyricsVisibilityChanged: (Boolean) -> Unit = {},
+    onQueryLivePositionMs: (() -> Long)? = null,
     dismissDragModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -498,9 +502,13 @@ fun NowPlayingScreen(
 
     if (showLyricsSheet && currentTrack != null) {
         val lyricsState by lyricsStateFlow.collectAsStateWithLifecycle()
+        val lyricsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val isLyricsSheetExpanded by remember(lyricsSheetState) {
+            derivedStateOf { lyricsSheetState.currentValue == SheetValue.Expanded }
+        }
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = lyricsSheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
         ) {
@@ -510,7 +518,10 @@ fun NowPlayingScreen(
                 progressFlow = progressFlow,
                 onSeekToMs = onSeekToMs,
                 isPlaying = uiState.isPlaying,
-                playbackSpeed = uiState.playbackSpeed
+                playbackSpeed = uiState.playbackSpeed,
+                isSheetExpanded = isLyricsSheetExpanded,
+                onVisibilityChanged = onLyricsVisibilityChanged,
+                onQueryLivePositionMs = onQueryLivePositionMs
             )
         }
     }

@@ -80,6 +80,8 @@ class PlaybackController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var progressJob: Job? = null
+    @Volatile
+    private var highFrequencyPolling: Boolean = false
     private var pendingAction: (suspend () -> Unit)? = null
     private var lastRecordedPlayTrackId: String? = null
     private var lastCheckpointTimeMs: Long = 0L
@@ -562,6 +564,25 @@ class PlaybackController(
         )
     }
 
+    fun setHighFrequencyPolling(enabled: Boolean) {
+        if (highFrequencyPolling == enabled) return
+        highFrequencyPolling = enabled
+        val mc = controller
+        if (mc != null) {
+            val pos = mc.currentPosition.coerceAtLeast(0L)
+            val dur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
+            _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
+            if (mc.isPlaying) {
+                startProgressPolling()
+            }
+        }
+    }
+
+    fun queryLivePositionMs(): Long {
+        val mc = controller ?: return _progressState.value.positionMs
+        return mc.currentPosition.coerceAtLeast(0L)
+    }
+
     private fun startProgressPolling() {
         stopProgressPolling()
         lastPollRealtimeMs = SystemClock.elapsedRealtime()
@@ -593,7 +614,7 @@ class PlaybackController(
                         }
                     }
                 }
-                delay(250L)
+                delay(if (highFrequencyPolling) 48L else 250L)
             }
         }
     }

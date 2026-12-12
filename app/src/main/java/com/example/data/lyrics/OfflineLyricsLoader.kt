@@ -56,8 +56,17 @@ object OfflineLyricsLoader {
         val originLabel: String
     )
 
+    private data class FastCacheKey(
+        val trackId: String,
+        val uriString: String,
+        val fileSizeBytes: Long,
+        val dateAdded: Long,
+        val media3Revision: Long
+    )
+
     private val cacheLock = Any()
     private val lyricsCache = LruCache<LyricsCacheKey, CachedLyricsEntry>(LYRICS_CACHE_CAPACITY)
+    private val fastMemoryCache = LruCache<FastCacheKey, CachedLyricsEntry>(LYRICS_CACHE_CAPACITY)
 
     private val media3Lock = Any()
     private var media3RevisionCounter = 0L
@@ -112,10 +121,30 @@ object OfflineLyricsLoader {
     fun hasMedia3CachedLyrics(trackId: String): Boolean =
         synchronized(media3Lock) { media3FallbackMap.containsKey(trackId) }
 
+    /**
+     * Pure in-memory LRU cache lookup safe to call on the main thread before opening the
+     * Lyrics sheet. Never touches storage, ContentResolver, or media extractors.
+     */
+    fun peekCachedLyrics(track: Track): TrackLyrics? {
+        val uriString = track.localUriString?.takeIf { it.isNotBlank() }.orEmpty()
+        val media3Rev = synchronized(media3Lock) { media3FallbackMap[track.id]?.revision ?: 0L }
+        val fastKey = FastCacheKey(
+            trackId = track.id,
+            uriString = uriString,
+            fileSizeBytes = track.fileSizeBytes,
+            dateAdded = track.dateAdded,
+            media3Revision = media3Rev
+        )
+        return synchronized(cacheLock) {
+            fastMemoryCache.get(fastKey)?.lyrics
+        }
+    }
+
     /** Clears both parsed LRU cache and Media3 fallback cache (useful for tests & rescan). */
     fun clearCache() {
         synchronized(cacheLock) {
             lyricsCache.evictAll()
+            fastMemoryCache.evictAll()
         }
         synchronized(media3Lock) {
             media3FallbackMap.clear()
@@ -210,8 +239,17 @@ object OfflineLyricsLoader {
     }
 
     private fun putInCache(key: LyricsCacheKey, value: TrackLyrics?) {
+        val entry = CachedLyricsEntry(value)
+        val fastKey = FastCacheKey(
+            trackId = key.trackId,
+            uriString = key.uriString,
+            fileSizeBytes = key.fileSizeBytes,
+            dateAdded = key.dateAdded,
+            media3Revision = key.media3Revision
+        )
         synchronized(cacheLock) {
-            lyricsCache.put(key, CachedLyricsEntry(value))
+            lyricsCache.put(key, entry)
+            fastMemoryCache.put(fastKey, entry)
         }
     }
 

@@ -3,12 +3,19 @@ package com.example.ui.components
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -46,13 +55,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +73,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.Track
 import com.example.data.formatDuration
@@ -74,13 +87,14 @@ import com.example.ui.theme.MonoFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private const val WORD_SYNC_TICK_MS = 48L
 private const val MAX_INTERPOLATION_LEAD_MS = 320L
-private const val ACTIVE_LINE_LEAD_TOLERANCE_MS = 120L
 
 /**
  * Offline Lyrics modal sheet supporting:
@@ -99,8 +113,19 @@ fun LyricsSheetContent(
     progressFlow: StateFlow<PlaybackProgress>,
     onSeekToMs: (Long) -> Unit,
     isPlaying: Boolean = true,
-    playbackSpeed: Float = 1.0f
+    playbackSpeed: Float = 1.0f,
+    isSheetExpanded: Boolean = true,
+    onVisibilityChanged: (Boolean) -> Unit = {},
+    onQueryLivePositionMs: (() -> Long)? = null
 ) {
+    // Only engage 48ms high-frequency polling once the sheet has finished sliding open
+    // and playback is actively running (avoids fighting entrance animation or polling while paused).
+    val shouldPollHighFrequency = isSheetExpanded && isPlaying
+    DisposableEffect(onVisibilityChanged, shouldPollHighFrequency) {
+        onVisibilityChanged(shouldPollHighFrequency)
+        onDispose { onVisibilityChanged(false) }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -120,7 +145,7 @@ fun LyricsSheetContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
+                        .height(440.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(32.dp))
@@ -137,7 +162,12 @@ fun LyricsSheetContent(
                     progressFlow = progressFlow,
                     isPlaying = isPlaying,
                     playbackSpeed = playbackSpeed,
-                    onSeekToMs = onSeekToMs
+                    isSheetExpanded = isSheetExpanded,
+                    onSeekToMs = onSeekToMs,
+                    onQueryLivePositionMs = onQueryLivePositionMs,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 220.dp, max = 440.dp)
                 )
             }
         }
@@ -250,101 +280,167 @@ private fun LyricsBodyContent(
     progressFlow: StateFlow<PlaybackProgress>,
     isPlaying: Boolean,
     playbackSpeed: Float,
-    onSeekToMs: (Long) -> Unit
+    isSheetExpanded: Boolean,
+    onSeekToMs: (Long) -> Unit,
+    onQueryLivePositionMs: (() -> Long)? = null,
+    modifier: Modifier = Modifier
 ) {
     val performanceMode = LocalPerformanceMode.current
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    val basePositionMs by remember(progressFlow) {
-        progressFlow.map { it.positionMs }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = progressFlow.value.positionMs)
+    // Compute initial active line synchronously so LazyListState starts directly at the current
+    // playback line on Frame 1 instead of composing/animating across 30+ preceding rows.
+    val initialPositionMs = remember(lyrics, progressFlow) { progressFlow.value.positionMs }
+    val initialActiveIndex = remember(lyrics, initialPositionMs) {
+        if (lyrics.isSynced && lyrics.lines.isNotEmpty()) {
+            findActiveLyricLineIndex(lyrics.lines, initialPositionMs)
+                .coerceIn(0, lyrics.lines.lastIndex)
+        } else {
+            0
+        }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialActiveIndex
+    )
 
-    // Lightweight local interpolation strictly while word-synced lyrics are open and playing
-    var interpolatedPositionMs by remember(lyrics.trackId) { mutableLongStateOf(basePositionMs) }
-    var anchorPosMs by remember(lyrics.trackId) { mutableLongStateOf(basePositionMs) }
-    var anchorRealtimeMs by remember(lyrics.trackId) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-
-    LaunchedEffect(basePositionMs) {
-        anchorPosMs = basePositionMs
-        anchorRealtimeMs = SystemClock.elapsedRealtime()
-        interpolatedPositionMs = basePositionMs
+    // Pre-cache static AnnotatedStrings and BiDi direction flags once per TrackLyrics so opening
+    // or scrolling never allocates/measures BiDi spans for inactive rows.
+    val staticLineTexts = remember(lyrics) {
+        Array(lyrics.lines.size) { idx -> AnnotatedString(lyrics.lines[idx].text) }
+    }
+    val lineIsRtlFlags = remember(lyrics) {
+        BooleanArray(lyrics.lines.size) { idx -> isRtlText(lyrics.lines[idx].text) }
     }
 
-    LaunchedEffect(lyrics.trackId, lyrics.isWordSynced, isPlaying, playbackSpeed, performanceMode) {
-        if (!lyrics.isWordSynced || !isPlaying || performanceMode) {
-            interpolatedPositionMs = anchorPosMs
-            return@LaunchedEffect
-        }
+    // Reactive millisecond position state updated both by progressFlow emissions and
+    // by a continuous 48ms high-frequency playback ticker once the sheet is expanded & playing.
+    val livePositionState = remember(lyrics.trackId, progressFlow) {
+        mutableLongStateOf(initialPositionMs)
+    }
+    var anchorPosMs by remember(lyrics.trackId, progressFlow) {
+        mutableLongStateOf(initialPositionMs)
+    }
+    var anchorRealtimeMs by remember(lyrics.trackId, progressFlow) {
+        mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
+
+    LaunchedEffect(lyrics.trackId, progressFlow) {
+        progressFlow
+            .map { it.positionMs }
+            .distinctUntilChanged()
+            .collect { pos ->
+                anchorPosMs = pos
+                anchorRealtimeMs = SystemClock.elapsedRealtime()
+                livePositionState.longValue = pos
+            }
+    }
+
+    // Defer 48ms live polling until the sheet has finished sliding open AND audio is playing
+    LaunchedEffect(
+        lyrics.trackId,
+        lyrics.isSynced,
+        isPlaying,
+        isSheetExpanded,
+        playbackSpeed,
+        onQueryLivePositionMs
+    ) {
+        if (!lyrics.isSynced || !isPlaying || !isSheetExpanded) return@LaunchedEffect
         val safeSpeed = playbackSpeed.coerceIn(0.5f, 3.0f)
         while (isActive) {
-            val elapsedWallMs = (SystemClock.elapsedRealtime() - anchorRealtimeMs).coerceAtLeast(0L)
-            val deltaAudioMs = (elapsedWallMs * safeSpeed).toLong().coerceAtMost(MAX_INTERPOLATION_LEAD_MS)
-            interpolatedPositionMs = anchorPosMs + deltaAudioMs
+            val nextPos = if (onQueryLivePositionMs != null) {
+                onQueryLivePositionMs().coerceAtLeast(0L)
+            } else {
+                val elapsedWallMs = (SystemClock.elapsedRealtime() - anchorRealtimeMs).coerceAtLeast(0L)
+                val deltaAudioMs = (elapsedWallMs * safeSpeed).toLong()
+                    .coerceAtMost(MAX_INTERPOLATION_LEAD_MS)
+                anchorPosMs + deltaAudioMs
+            }
+            livePositionState.longValue = nextPos
             delay(WORD_SYNC_TICK_MS)
         }
     }
 
-    val effectivePositionMs = if (lyrics.isWordSynced && !performanceMode) {
-        interpolatedPositionMs
-    } else {
-        basePositionMs
-    }
-
-    val activeIndex by remember(lyrics) {
+    // Read Compose State inside derivedStateOf so activeIndex updates reactively as playback
+    // progresses, while ensuring inactive LazyColumn rows only recompose on line transitions.
+    val activeIndex by remember(lyrics, livePositionState) {
         derivedStateOf {
             if (!lyrics.isSynced) {
                 -1
             } else {
-                findActiveLyricLineIndex(lyrics.lines, effectivePositionMs)
+                findActiveLyricLineIndex(lyrics.lines, livePositionState.longValue)
             }
         }
     }
 
-    var autoScrollEnabled by remember(lyrics.trackId) { mutableStateOf(true) }
-    var isProgrammaticScroll by remember(lyrics.trackId) { mutableStateOf(false) }
+    var autoScrollEnabled by remember(lyrics, lyrics.trackId) { mutableStateOf(true) }
+    var isUserDragging by remember(lyrics, lyrics.trackId) { mutableStateOf(false) }
+    var hasCompletedInitialSnap by remember(lyrics, lyrics.trackId) { mutableStateOf(false) }
 
-    // Detect manual scrolling without confusing programmatic auto-scroll animations
-    LaunchedEffect(listState, lyrics.isSynced) {
+    // Distinguish genuine user touch drags via InteractionSource so programmatic
+    // centering scrolls never lock out auto-scroll or trigger the Sync pill.
+    LaunchedEffect(listState, lyrics, lyrics.isSynced) {
         if (!lyrics.isSynced) return@LaunchedEffect
-        snapshotFlow { listState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collect { scrolling ->
-                if (scrolling && !isProgrammaticScroll) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
                     autoScrollEnabled = false
                 }
-            }
-    }
 
-    // Center the active line smoothly whenever activeIndex changes while auto-scroll is active
-    LaunchedEffect(activeIndex, autoScrollEnabled) {
-        if (lyrics.isSynced && autoScrollEnabled && activeIndex in lyrics.lines.indices) {
-            isProgrammaticScroll = true
-            try {
-                val viewportHeight = listState.layoutInfo.viewportSize.height
-                val centerOffset = if (viewportHeight > 0) -(viewportHeight / 3) else 0
-                if (performanceMode) {
-                    listState.scrollToItem(activeIndex, centerOffset)
-                } else {
-                    listState.animateScrollToItem(activeIndex, centerOffset)
+                is DragInteraction.Stop,
+                is DragInteraction.Cancel -> {
+                    isUserDragging = false
                 }
-            } finally {
-                isProgrammaticScroll = false
             }
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 220.dp, max = 440.dp)
+    // Frame-1 instant center snap (no scroll animation competing with ModalBottomSheet entrance)
+    LaunchedEffect(lyrics, lyrics.trackId) {
+        if (lyrics.isSynced && lyrics.lines.isNotEmpty()) {
+            val snapTarget = if (activeIndex in lyrics.lines.indices) activeIndex else initialActiveIndex
+            listState.scrollActiveLineToCenter(
+                targetIndex = snapTarget,
+                totalItems = lyrics.lines.size,
+                animate = false
+            )
+        }
+        hasCompletedInitialSnap = true
+    }
+
+    // Smoothly glide subsequent active line changes only after initial snap & sheet expansion
+    LaunchedEffect(
+        lyrics,
+        lyrics.trackId,
+        activeIndex,
+        autoScrollEnabled,
+        isUserDragging,
+        isSheetExpanded,
+        hasCompletedInitialSnap
     ) {
+        if (
+            lyrics.isSynced &&
+            hasCompletedInitialSnap &&
+            isSheetExpanded &&
+            autoScrollEnabled &&
+            !isUserDragging &&
+            activeIndex in lyrics.lines.indices
+        ) {
+            listState.scrollActiveLineToCenter(
+                targetIndex = activeIndex,
+                totalItems = lyrics.lines.size,
+                animate = !performanceMode
+            )
+        }
+    }
+
+    Box(modifier = modifier) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("lyrics_lines_list"),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 56.dp),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             itemsIndexed(
@@ -365,15 +461,19 @@ private fun LyricsBodyContent(
                     val isPast = lyrics.isSynced && activeIndex >= 0 && idx < activeIndex
                     LyricLineRow(
                         line = line,
+                        staticText = staticLineTexts[idx],
+                        isRtlLine = lineIsRtlFlags[idx],
                         index = idx,
                         isSyncedTrack = lyrics.isSynced,
                         isActive = isActive,
                         isPast = isPast,
-                        // Only pass rapidly changing position to the active word-synced line to avoid
-                        // recomposing inactive rows every frame!
-                        activePositionMs = if (isActive && line.isWordSynced) effectivePositionMs else -1L,
+                        performanceMode = performanceMode,
+                        positionProvider = { livePositionState.longValue },
                         onTapSeek = { ts ->
                             autoScrollEnabled = true
+                            livePositionState.longValue = ts
+                            anchorPosMs = ts
+                            anchorRealtimeMs = SystemClock.elapsedRealtime()
                             onSeekToMs(ts)
                         }
                     )
@@ -381,7 +481,7 @@ private fun LyricsBodyContent(
             }
         }
 
-        // Floating Material 3 Expressive "Sync" pill when user manually browses synced lyrics
+        // Floating Material 3 Expressive "Sync" pill only after genuine user scrolling
         val resumeSyncCd = stringResource(R.string.lyrics_resume_sync_cd)
         AnimatedVisibility(
             visible = lyrics.isSynced && !autoScrollEnabled && activeIndex >= 0,
@@ -396,14 +496,11 @@ private fun LyricsBodyContent(
                     autoScrollEnabled = true
                     if (activeIndex in lyrics.lines.indices) {
                         scope.launch {
-                            isProgrammaticScroll = true
-                            try {
-                                val viewportHeight = listState.layoutInfo.viewportSize.height
-                                val centerOffset = if (viewportHeight > 0) -(viewportHeight / 3) else 0
-                                listState.animateScrollToItem(activeIndex, centerOffset)
-                            } finally {
-                                isProgrammaticScroll = false
-                            }
+                            listState.scrollActiveLineToCenter(
+                                targetIndex = activeIndex,
+                                totalItems = lyrics.lines.size,
+                                animate = !performanceMode
+                            )
                         }
                     }
                 },
@@ -429,17 +526,80 @@ private fun LyricsBodyContent(
     }
 }
 
+/**
+ * Centers [targetIndex] vertically in the viewport. When the target item is already visible
+ * (standard line-by-line progression), glides smoothly via [LazyListState.animateScrollBy]
+ * with a gentle ease-out curve instead of snapping abruptly. Falls back to centered
+ * [LazyListState.animateScrollToItem] when jumping across off-screen lines.
+ */
+private suspend fun LazyListState.scrollActiveLineToCenter(
+    targetIndex: Int,
+    totalItems: Int,
+    animate: Boolean
+) {
+    if (totalItems <= 0) return
+    val clampedIndex = targetIndex.coerceIn(0, totalItems - 1)
+
+    var info = layoutInfo
+    if (info.viewportEndOffset - info.viewportStartOffset <= 0) {
+        snapshotFlow { layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset }
+            .first { it > 0 }
+        info = layoutInfo
+    }
+
+    val activeItemInfo = info.visibleItemsInfo.firstOrNull { it.index == clampedIndex }
+    if (activeItemInfo != null) {
+        val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+        val itemCenter = activeItemInfo.offset + (activeItemInfo.size / 2f)
+        val deltaPx = itemCenter - viewportCenter
+        if (abs(deltaPx) > 1f) {
+            if (animate) {
+                animateScrollBy(
+                    value = deltaPx,
+                    animationSpec = tween(
+                        durationMillis = 480,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            } else {
+                scrollBy(deltaPx)
+            }
+        }
+    } else {
+        val estimatedItemHeight = info.visibleItemsInfo
+            .takeIf { it.isNotEmpty() }
+            ?.map { it.size }
+            ?.average()
+            ?.toInt()
+            ?: 0
+        val desiredItemOffset = (info.viewportStartOffset + info.viewportEndOffset - estimatedItemHeight) / 2
+        val centerScrollOffset = -desiredItemOffset
+        if (animate) {
+            animateScrollToItem(index = clampedIndex, scrollOffset = centerScrollOffset)
+        } else {
+            scrollToItem(index = clampedIndex, scrollOffset = centerScrollOffset)
+        }
+    }
+}
+
 @Composable
 private fun LyricLineRow(
     line: LyricLine,
+    staticText: AnnotatedString,
+    isRtlLine: Boolean,
     index: Int,
     isSyncedTrack: Boolean,
     isActive: Boolean,
     isPast: Boolean,
-    activePositionMs: Long,
+    performanceMode: Boolean,
+    positionProvider: () -> Long,
     onTapSeek: (Long) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val scalePivot = remember(isRtlLine) {
+        if (isRtlLine) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
+    }
+
     val containerColor by animateColorAsState(
         targetValue = if (isActive) {
             colorScheme.primaryContainer.copy(alpha = 0.28f)
@@ -448,6 +608,15 @@ private fun LyricLineRow(
         },
         animationSpec = tween(durationMillis = 220),
         label = "lyric_line_container"
+    )
+
+    val textScale by animateFloatAsState(
+        targetValue = if (isActive && !performanceMode) 1.03f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "lyric_line_scale"
     )
 
     val sungColor = if (line.isBackgroundVocal) colorScheme.secondary else colorScheme.primary
@@ -460,22 +629,35 @@ private fun LyricLineRow(
         else -> colorScheme.onSurfaceVariant.copy(alpha = if (line.isBackgroundVocal) 0.70f else 0.86f)
     }
 
+    // Keep consistent font size between active/inactive states so lines never reflow or jump
+    // vertically mid-scroll; emphasize the active line via weight, brightness, pill container,
+    // and a subtle reading-start-anchored scale (max 1.03f).
     val baseTextStyle = when {
-        line.isBackgroundVocal && isActive -> MaterialTheme.typography.titleMedium.copy(
+        line.isBackgroundVocal && isActive -> MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
             fontWeight = FontWeight.SemiBold,
             textDirection = TextDirection.Content
         )
 
         line.isBackgroundVocal -> MaterialTheme.typography.bodyMedium.copy(
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Normal,
             textDirection = TextDirection.Content
         )
 
         isActive -> MaterialTheme.typography.titleLarge.copy(
+            fontSize = 18.sp,
+            lineHeight = 26.sp,
             fontWeight = FontWeight.Bold,
             textDirection = TextDirection.Content
         )
 
-        else -> MaterialTheme.typography.bodyLarge.copy(
+        else -> MaterialTheme.typography.titleLarge.copy(
+            fontSize = 18.sp,
+            lineHeight = 26.sp,
+            fontWeight = FontWeight.Medium,
             textDirection = TextDirection.Content
         )
     }
@@ -495,6 +677,7 @@ private fun LyricLineRow(
                 Modifier
             }
         )
+        .semantics { selected = isActive }
         .testTag("lyric_line_$index")
 
     Surface(
@@ -505,7 +688,7 @@ private fun LyricLineRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -517,30 +700,87 @@ private fun LyricLineRow(
                 )
             }
 
-            if (isActive && line.isWordSynced && activePositionMs >= 0L) {
-                val annotated = buildWordSyncedAnnotatedString(
+            val textScaleModifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+                .graphicsLayer {
+                    scaleX = textScale
+                    scaleY = textScale
+                    transformOrigin = scalePivot
+                }
+
+            if (isActive && line.isWordSynced) {
+                WordSyncedActiveLineText(
                     line = line,
-                    positionMs = activePositionMs,
+                    positionProvider = positionProvider,
                     sungColor = sungColor,
-                    upcomingColor = upcomingInActiveColor
-                )
-                Text(
-                    text = annotated,
-                    style = baseTextStyle,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("lyric_word_synced_active")
+                    upcomingColor = upcomingInActiveColor,
+                    textStyle = baseTextStyle,
+                    modifier = textScaleModifier
                 )
             } else {
                 Text(
-                    text = line.text,
+                    text = staticText,
                     style = baseTextStyle,
                     color = if (isActive) sungColor else inactiveColor,
-                    modifier = Modifier.weight(1f)
+                    modifier = textScaleModifier
                 )
             }
         }
     }
+}
+
+/**
+ * Returns `true` when the first strong BiDi character in [text] is right-to-left
+ * (Arabic, Persian, Urdu, Hebrew, etc.), matching [TextDirection.Content] layout direction.
+ */
+internal fun isRtlText(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        when (Character.getDirectionality(cp)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> return true
+
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING,
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE -> return false
+        }
+        i += Character.charCount(cp)
+    }
+    return false
+}
+
+/**
+ * Isolated recomposition scope for the single active word-synced lyric line so 48ms
+ * position ticks update only this [Text]'s [AnnotatedString] spans without recomposing
+ * inactive rows or surrounding layout containers.
+ */
+@Composable
+private fun WordSyncedActiveLineText(
+    line: LyricLine,
+    positionProvider: () -> Long,
+    sungColor: Color,
+    upcomingColor: Color,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val currentPositionMs = positionProvider()
+    val annotated = remember(line, currentPositionMs, sungColor, upcomingColor) {
+        buildWordSyncedAnnotatedString(
+            line = line,
+            positionMs = currentPositionMs,
+            sungColor = sungColor,
+            upcomingColor = upcomingColor
+        )
+    }
+    Text(
+        text = annotated,
+        style = textStyle,
+        modifier = modifier.testTag("lyric_word_synced_active")
+    )
 }
 
 /**
@@ -558,7 +798,11 @@ internal fun buildWordSyncedAnnotatedString(
     for (i in words.indices) {
         val word = words[i]
         val startMs = word.startTimeMs
-        val endMs = word.endTimeMs ?: (startMs + 600L)
+        val fallbackEndMs = words.getOrNull(i + 1)?.startTimeMs
+            ?.takeIf { it > startMs }
+            ?: line.endTimestampMs?.takeIf { it > startMs && it != Long.MAX_VALUE }
+            ?: (startMs + 850L)
+        val endMs = word.endTimeMs?.takeIf { it > startMs } ?: fallbackEndMs
         val duration = (endMs - startMs).coerceAtLeast(1L)
 
         val progress = when {
@@ -584,14 +828,12 @@ internal fun findActiveLyricLineIndex(
     lines: List<LyricLine>,
     positionMs: Long
 ): Int {
-    var active = -1
-    for (i in lines.indices) {
+    if (positionMs < 0L || lines.isEmpty()) return -1
+    for (i in lines.lastIndex downTo 0) {
         val ts = lines[i].timestampMs ?: continue
-        if (ts <= positionMs + ACTIVE_LINE_LEAD_TOLERANCE_MS) {
-            active = i
-        } else {
-            break
+        if (ts <= positionMs) {
+            return i
         }
     }
-    return active
+    return -1
 }

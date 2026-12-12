@@ -6,6 +6,7 @@ import com.example.data.lyrics.LyricsParser
 import com.example.data.lyrics.OfflineLyricsLoader
 import com.example.ui.components.buildWordSyncedAnnotatedString
 import com.example.ui.components.findActiveLyricLineIndex
+import com.example.ui.components.isRtlText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -324,6 +325,96 @@ class LyricsEngineTest {
         // Fourth word (5244..) is still upcoming at 4650ms
         assertEquals(Color.Gray, annotated.spanStyles[3].item.color)
         assertEquals(0, findActiveLyricLineIndex(parsed.lines, 4_650L))
+    }
+
+    @Test
+    fun `line endTimeMs defaults cleanly and active index tracks 0ms to 4000ms to 8000ms and backward seeks`() {
+        val rawLrc = """
+            [00:00.00] First standard line
+            [00:04.00] Second standard line
+            [00:08.00] Final standard line
+        """.trimIndent()
+
+        val parsed = LyricsParser.parse(rawLrc, trackId = "std-sync-1", sourceOrigin = ".lrc")
+        assertTrue(parsed.isSynced)
+        assertFalse(parsed.isWordSynced)
+        assertEquals(3, parsed.lines.size)
+
+        // End times default to next line's startTimeMs and Long.MAX_VALUE on final line (never 0L)
+        assertEquals(0L, parsed.lines[0].startTimeMs)
+        assertEquals(4_000L, parsed.lines[0].endTimeMs)
+        assertEquals(4_000L, parsed.lines[1].startTimeMs)
+        assertEquals(8_000L, parsed.lines[1].endTimeMs)
+        assertEquals(8_000L, parsed.lines[2].startTimeMs)
+        assertEquals(Long.MAX_VALUE, parsed.lines[2].endTimeMs)
+
+        // Progressive advancement 0ms -> 4000ms -> 8000ms
+        assertEquals(0, findActiveLyricLineIndex(parsed.lines, 0L))
+        assertEquals(0, findActiveLyricLineIndex(parsed.lines, 3_999L))
+        assertEquals(1, findActiveLyricLineIndex(parsed.lines, 4_000L))
+        assertEquals(1, findActiveLyricLineIndex(parsed.lines, 7_999L))
+        assertEquals(2, findActiveLyricLineIndex(parsed.lines, 8_000L))
+        assertEquals(2, findActiveLyricLineIndex(parsed.lines, 45_000L))
+
+        // Backward seek snaps accurately back to earlier line
+        assertEquals(0, findActiveLyricLineIndex(parsed.lines, 1_200L))
+    }
+
+    @Test
+    fun `word-synced ELRC span colors progress across every LyricWord timestamp including final word`() {
+        val rawElrc = """
+            [00:00.00] <00:00.200>Hello <00:01.000>offline <00:02.000>world<>
+            [00:04.00] <00:04.100>Music <00:05.000>flows <00:06.000>freely<>
+            [00:08.00] <00:08.100>Final <00:08.900>chorus<>
+        """.trimIndent()
+
+        val parsed = LyricsParser.parse(rawElrc, trackId = "elrc-sync-1", sourceOrigin = ".elrc")
+        assertTrue(parsed.isSynced)
+        assertTrue(parsed.isWordSynced)
+        assertEquals(Long.MAX_VALUE, parsed.lines.last().endTimeMs)
+        assertTrue((parsed.lines.last().words.last().endTimeMs ?: 0L) > 8_900L)
+
+        // Line 0 progression across individual words
+        val line0 = parsed.lines[0]
+        val atStart = buildWordSyncedAnnotatedString(line0, 0L, Color.Green, Color.Gray)
+        assertEquals(Color.Gray, atStart.spanStyles[0].item.color)
+        assertEquals(Color.Gray, atStart.spanStyles[1].item.color)
+        assertEquals(Color.Gray, atStart.spanStyles[2].item.color)
+
+        val midSecondWord = buildWordSyncedAnnotatedString(line0, 1_500L, Color.Green, Color.Gray)
+        assertEquals(Color.Green, midSecondWord.spanStyles[0].item.color)
+        assertTrue(midSecondWord.spanStyles[1].item.color != Color.Gray)
+        assertTrue(midSecondWord.spanStyles[1].item.color != Color.Green)
+        assertEquals(Color.Gray, midSecondWord.spanStyles[2].item.color)
+
+        val endLine0 = buildWordSyncedAnnotatedString(line0, 4_000L, Color.Green, Color.Gray)
+        assertEquals(Color.Green, endLine0.spanStyles[0].item.color)
+        assertEquals(Color.Green, endLine0.spanStyles[1].item.color)
+        assertEquals(Color.Green, endLine0.spanStyles[2].item.color)
+
+        // Line transitions 0ms -> 4000ms -> 8000ms
+        assertEquals(0, findActiveLyricLineIndex(parsed.lines, 0L))
+        assertEquals(1, findActiveLyricLineIndex(parsed.lines, 4_000L))
+        assertEquals(2, findActiveLyricLineIndex(parsed.lines, 8_000L))
+
+        // Final word of the final line reaches full sungColor cleanly
+        val finalLineIlluminated = buildWordSyncedAnnotatedString(
+            parsed.lines[2],
+            12_000L,
+            Color.Green,
+            Color.Gray
+        )
+        assertEquals(Color.Green, finalLineIlluminated.spanStyles.last().item.color)
+    }
+
+    @Test
+    fun `detects RTL vs LTR lyric lines accurately for TransformOrigin pivot alignment`() {
+        assertTrue(isRtlText("يا تهبي رياح الحياة"))
+        assertTrue(isRtlText("♪ 123 آه يا ليلي"))
+        assertTrue(isRtlText("در شب تاریک"))
+        assertFalse(isRtlText("Hello offline world"))
+        assertFalse(isRtlText("♪ 123 Hello"))
+        assertFalse(isRtlText("আমার সোনার বাংলা"))
     }
 
     // --- Synthetic Binary Container Builders ---
