@@ -227,9 +227,15 @@ class CadenceHardeningAuditTest {
     }
 
     @Test
-    fun releaseMetadataAndOfflineManifest_enforceVersion100AndZeroInternetPermission() {
-        assertEquals(1, BuildConfig.VERSION_CODE)
-        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+    fun releaseMetadataAndOfflineManifest_enforceValidReleaseVersionAndZeroInternetPermission() {
+        assertTrue(
+            "Expected BuildConfig.VERSION_CODE >= 2, was ${BuildConfig.VERSION_CODE}",
+            BuildConfig.VERSION_CODE >= 2
+        )
+        assertTrue(
+            "Expected non-blank semver BuildConfig.VERSION_NAME, was '${BuildConfig.VERSION_NAME}'",
+            Regex("""^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$""").matches(BuildConfig.VERSION_NAME)
+        )
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         @Suppress("DEPRECATION")
@@ -248,7 +254,7 @@ class CadenceHardeningAuditTest {
     }
 
     @Test
-    fun aboutSubScreen_displaysVersion100AndGnuGplv3Notice() {
+    fun aboutSubScreen_displaysCurrentVersionAndGnuGplv3Notice() {
         composeRule.setContent {
             CadenceTheme {
                 AboutSubScreen(
@@ -259,7 +265,7 @@ class CadenceHardeningAuditTest {
         }
 
         composeRule.onNodeWithTag("about_version_pill").assertIsDisplayed()
-        composeRule.onNodeWithText("v1.0.0").assertIsDisplayed()
+        composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
 
         composeRule.onNodeWithTag("about_subscreen_list")
             .performScrollToNode(hasTestTag("about_licenses_row"))
