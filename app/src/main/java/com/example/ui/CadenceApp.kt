@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -133,14 +136,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.data.LibraryCategory
+import com.example.data.PlaylistSummary
 import com.example.data.StableList
 import com.example.data.Track
 import com.example.data.library.ScanState
 import com.example.playback.PlaybackProgress
+import com.example.widget.CadencePlayerWidgetProvider
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ui.components.BlurRenderMode
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.FastListThumbnailShape
+import com.example.ui.components.FrostedBlurBackingLayer
+import com.example.ui.components.LocalBlurEffectsEnabled
+import com.example.ui.components.LocalCurrentArtworkUri
+import com.example.ui.components.NowPlayingBlurredArtworkBackdrop
 import com.example.ui.components.ambientAuraBackdrop
+import com.example.ui.components.resolveBlurRenderMode
+import com.example.ui.components.resolveFrostedSurfaceColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.PlayerViewModel
 import com.example.ui.screens.DiscoverScreen
@@ -149,11 +163,13 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AppearanceMode
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
+import com.example.ui.theme.rememberArtworkColorScheme
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -241,6 +257,37 @@ fun CadenceApp(
         if (treeUri != null) {
             viewModel.addMusicFolder(treeUri)
         }
+    }
+
+    var pendingExportPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val m3uImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importM3uPlaylist(uri)
+        }
+    }
+
+    val m3uExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { targetUri ->
+        val playlistId = pendingExportPlaylistId
+        pendingExportPlaylistId = null
+        if (targetUri != null && playlistId != null) {
+            viewModel.exportPlaylistAsM3u(playlistId, targetUri)
+        }
+    }
+
+    LaunchedEffect(nowPlaying.currentTrack?.id, nowPlaying.currentTrack?.artworkPath, nowPlaying.isPlaying) {
+        val track = nowPlaying.currentTrack
+        CadencePlayerWidgetProvider.updateSnapshotAndRefresh(
+            context = context,
+            title = track?.title,
+            artist = track?.artist,
+            artworkPath = track?.artworkPath,
+            isPlaying = nowPlaying.isPlaying
+        )
     }
 
     val readAudioPermissionLauncher = rememberLauncherForActivityResult(
@@ -393,6 +440,31 @@ fun CadenceApp(
             librarySearchFocusNonce += 1
         }
     }
+    val onImportM3u = remember(m3uImportLauncher) {
+        {
+            m3uImportLauncher.launch(
+                arrayOf(
+                    "audio/x-mpegurl",
+                    "application/vnd.apple.mpegurl",
+                    "application/x-mpegurl",
+                    "audio/mpegurl",
+                    "text/plain",
+                    "*/*"
+                )
+            )
+        }
+    }
+    val onExportPlaylistM3u = remember(m3uExportLauncher) {
+        { playlist: PlaylistSummary ->
+            pendingExportPlaylistId = playlist.id
+            val safeFileName = playlist.name
+                .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
+                .trim()
+                .ifBlank { "playlist" }
+            m3uExportLauncher.launch("$safeFileName.m3u8")
+        }
+    }
+    val onSaveRecapImage = remember(viewModel) { { viewModel.saveMonthlyRecapImage() } }
     val onOpenLibraryShortcut = remember(viewModel) {
         { category: LibraryCategory ->
             viewModel.setLibraryCategory(category)
@@ -411,7 +483,16 @@ fun CadenceApp(
         appearanceMode = themePrefs.appearanceMode,
         performanceMode = themePrefs.performanceModeEnabled
     ) {
-        val performanceMode = LocalPerformanceMode.current
+        val systemDark = isSystemInDarkTheme()
+        val effectiveDark = when (themePrefs.appearanceMode) {
+            AppearanceMode.SYSTEM -> systemDark
+            AppearanceMode.LIGHT -> false
+            AppearanceMode.DARK -> true
+        }
+        CompositionLocalProvider(
+            LocalBlurEffectsEnabled provides themePrefs.effectiveBlurEffects,
+            LocalCurrentArtworkUri provides nowPlaying.currentTrack?.artworkPath
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -447,11 +528,36 @@ fun CadenceApp(
                 val showFloatingDock = !useNavigationRail && !showSettings
                 val showMiniPlayer = showFloatingDock && currentTrack != null
 
-                Box(
+                @OptIn(ExperimentalSharedTransitionApi::class)
+                SharedTransitionLayout(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("cadence_floating_root")
                 ) {
+                    val sharedTransitionScope = this
+                    val performanceMode = LocalPerformanceMode.current
+                    val sharedArtworkKey = currentTrack?.let { "shared_artwork_${it.id}" }
+                    val miniSharedArtworkModifier = if (!performanceMode && sharedArtworkKey != null) {
+                        with(sharedTransitionScope) {
+                            Modifier.sharedElementWithCallerManagedVisibility(
+                                sharedContentState = rememberSharedContentState(key = sharedArtworkKey),
+                                visible = !isPlayerExpanded
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                    val heroSharedArtworkModifier = if (!performanceMode && sharedArtworkKey != null) {
+                        with(sharedTransitionScope) {
+                            Modifier.sharedElementWithCallerManagedVisibility(
+                                sharedContentState = rememberSharedContentState(key = sharedArtworkKey),
+                                visible = isPlayerExpanded
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                    Box(modifier = Modifier.fillMaxSize()) {
                     // Full-bleed screen content extending all the way behind the floating pills
                     Row(
                         modifier = Modifier
@@ -562,7 +668,9 @@ fun CadenceApp(
                                         onAddFolder = onAddFolder,
                                         onScanDevice = triggerDeviceScan,
                                         onPlayPlaylist = onPlayPlaylistFromLibrary,
-                                        onOpenSettings = onOpenSettings
+                                        onOpenSettings = onOpenSettings,
+                                        onImportM3u = onImportM3u,
+                                        onExportPlaylistM3u = onExportPlaylistM3u
                                     )
                                 }
 
@@ -580,7 +688,8 @@ fun CadenceApp(
                                         onAddFolder = onAddFolder,
                                         onImportFiles = onImportFiles,
                                         onGenerateSmartPlaylist = onGenerateSmartPlaylist,
-                                        onGenerateTunedSmartPlaylist = onGenerateTunedSmartPlaylist
+                                        onGenerateTunedSmartPlaylist = onGenerateTunedSmartPlaylist,
+                                        onSaveRecapImage = onSaveRecapImage
                                     )
                                 }
                             }
@@ -600,6 +709,7 @@ fun CadenceApp(
                             onNext = onNextTrack,
                             onPrevious = onPreviousTrack,
                             progressFlow = viewModel.progressState,
+                            sharedArtworkModifier = miniSharedArtworkModifier,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     } else if (useNavigationRail && !showSettings && currentTrack != null) {
@@ -617,7 +727,8 @@ fun CadenceApp(
                                 onTogglePlayPause = onTogglePlayPause,
                                 onNext = onNextTrack,
                                 onPrevious = onPreviousTrack,
-                                progressFlow = viewModel.progressState
+                                progressFlow = viewModel.progressState,
+                                sharedArtworkModifier = miniSharedArtworkModifier
                             )
                         }
                     }
@@ -627,7 +738,11 @@ fun CadenceApp(
                         isExpanded = isPlayerExpanded,
                         onCollapse = onCollapseNowPlaying,
                         ambientAuraEnabled = themePrefs.effectiveAmbientAura,
-                        isPlaying = nowPlaying.isPlaying
+                        isPlaying = nowPlaying.isPlaying,
+                        artworkUri = currentTrack?.artworkPath,
+                        artworkColorsEnabled = themePrefs.artworkColorsEnabled,
+                        blurEffectsEnabled = themePrefs.blurEffectsEnabled,
+                        darkTheme = effectiveDark
                     ) { dismissDragModifier ->
                         val playlists by viewModel.playlistsState.collectAsStateWithLifecycle()
                         NowPlayingScreen(
@@ -665,7 +780,8 @@ fun CadenceApp(
                             onSeekToMs = viewModel::seekToMs,
                             onLyricsVisibilityChanged = viewModel::setLyricsSyncActive,
                             onQueryLivePositionMs = viewModel::queryLivePlaybackPositionMs,
-                            dismissDragModifier = dismissDragModifier
+                            dismissDragModifier = dismissDragModifier,
+                            sharedArtworkModifier = heroSharedArtworkModifier
                         )
                     }
 
@@ -683,8 +799,10 @@ fun CadenceApp(
                                 }
                             )
                     )
+                    }
                 }
             }
+        }
         }
     }
 }
@@ -801,6 +919,10 @@ internal fun ExpandableNowPlayingOverlay(
     onCollapse: () -> Unit,
     ambientAuraEnabled: Boolean,
     isPlaying: Boolean,
+    artworkUri: String? = null,
+    artworkColorsEnabled: Boolean = false,
+    blurEffectsEnabled: Boolean = false,
+    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable (dismissDragModifier: Modifier) -> Unit
 ) {
     val performanceMode = LocalPerformanceMode.current
@@ -896,30 +1018,48 @@ internal fun ExpandableNowPlayingOverlay(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { size -> containerHeightPx = size.height.toFloat() }
-            .graphicsLayer {
-                val h = if (containerHeightPx > 0f) containerHeightPx else size.height
-                val p = expansionAnimatable.value.coerceIn(0f, 1f)
-                translationY = ((1f - p) * h) + dragOffsetAnimatable.value
-                alpha = (p * 1.45f).coerceIn(0f, 1f)
-            }
-            .background(MaterialTheme.colorScheme.background)
-            .ambientAuraBackdrop(
-                enabled = ambientAuraEnabled,
-                isPlaying = isPlaying
-            )
-            .pointerInput(Unit) { /* Consume stray taps so tabs behind stay untouched */ }
-            .windowInsetsPadding(
-                WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+    val nowPlayingColorScheme = rememberArtworkColorScheme(
+        artworkUri = artworkUri,
+        darkTheme = darkTheme,
+        enabled = artworkColorsEnabled,
+        baseScheme = MaterialTheme.colorScheme
+    )
+
+    MaterialTheme(colorScheme = nowPlayingColorScheme) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size -> containerHeightPx = size.height.toFloat() }
+                .graphicsLayer {
+                    val h = if (containerHeightPx > 0f) containerHeightPx else size.height
+                    val p = expansionAnimatable.value.coerceIn(0f, 1f)
+                    translationY = ((1f - p) * h) + dragOffsetAnimatable.value
+                    alpha = (p * 1.45f).coerceIn(0f, 1f)
+                }
+                .background(MaterialTheme.colorScheme.background)
+                .ambientAuraBackdrop(
+                    enabled = ambientAuraEnabled,
+                    isPlaying = isPlaying
                 )
+                .pointerInput(Unit) { /* Consume stray taps so tabs behind stay untouched */ }
+                .testTag("now_playing_sheet_overlay")
+        ) {
+            NowPlayingBlurredArtworkBackdrop(
+                artworkUri = artworkUri,
+                blurEnabled = blurEffectsEnabled
             )
-            .testTag("now_playing_sheet_overlay")
-    ) {
-        content(dismissDragModifier)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                        )
+                    )
+            ) {
+                content(dismissDragModifier)
+            }
+        }
     }
 }
 
@@ -1056,7 +1196,9 @@ private fun LibraryTabHost(
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
     onPlayPlaylist: (Long, Boolean) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onImportM3u: (() -> Unit)? = null,
+    onExportPlaylistM3u: ((PlaylistSummary) -> Unit)? = null
 ) {
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val onToggleFavorite = remember(viewModel) { viewModel::toggleFavorite }
@@ -1102,6 +1244,8 @@ private fun LibraryTabHost(
         onPlayPlaylist = onPlayPlaylist,
         onRemoveTrack = onRemoveTrack,
         onOpenSettings = onOpenSettings,
+        onImportM3u = onImportM3u,
+        onExportPlaylistM3u = onExportPlaylistM3u,
         scanStateFlow = viewModel.scanState,
         searchFocusNonce = searchFocusNonce,
         isActiveTab = isActiveTab
@@ -1122,7 +1266,8 @@ private fun DiscoverTabHost(
     onAddFolder: () -> Unit,
     onImportFiles: () -> Unit,
     onGenerateSmartPlaylist: (String?, Boolean) -> Unit,
-    onGenerateTunedSmartPlaylist: (String?, Boolean, String?, Float) -> Unit
+    onGenerateTunedSmartPlaylist: (String?, Boolean, String?, Float) -> Unit,
+    onSaveRecapImage: (() -> Unit)? = null
 ) {
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val onPlaySection = remember(onPlayTracksFromLibrary) {
@@ -1151,7 +1296,8 @@ private fun DiscoverTabHost(
         onUpdateTuneConfig = onUpdateTuneConfig,
         onResetTuneConfig = onResetTuneConfig,
         onGenerateTunedSmartPlaylist = onGenerateTunedSmartPlaylist,
-        onOpenSearch = onOpenSearch
+        onOpenSearch = onOpenSearch,
+        onSaveRecapImage = onSaveRecapImage
     )
 }
 
@@ -1182,6 +1328,8 @@ private fun SettingsTabHost(
         onToggleWavyScrubber = viewModel::setWavyScrubberEnabled,
         onToggleAmbientAura = viewModel::setAmbientAuraEnabled,
         onTogglePerformanceMode = viewModel::setPerformanceModeEnabled,
+        onToggleArtworkColors = viewModel::setArtworkColorsEnabled,
+        onToggleBlurEffects = viewModel::setBlurEffectsEnabled,
         onAddFolder = onAddFolder,
         onRemoveFolder = viewModel::removeSavedFolder,
         onRescanFolders = viewModel::rescanSavedFolders,
@@ -1213,6 +1361,7 @@ internal fun FloatingBottomDockOverlay(
     onNext: () -> Unit,
     onPrevious: () -> Unit = {},
     progressFlow: StateFlow<PlaybackProgress>? = null,
+    sharedArtworkModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val performanceMode = LocalPerformanceMode.current
@@ -1254,7 +1403,8 @@ internal fun FloatingBottomDockOverlay(
                         onTogglePlayPause = onTogglePlayPause,
                         onNext = onNext,
                         onPrevious = onPrevious,
-                        progressFlow = progressFlow
+                        progressFlow = progressFlow,
+                        sharedArtworkModifier = sharedArtworkModifier
                     )
                 }
             } else {
@@ -1272,7 +1422,8 @@ internal fun FloatingBottomDockOverlay(
                             onTogglePlayPause = onTogglePlayPause,
                             onNext = onNext,
                             onPrevious = onPrevious,
-                            progressFlow = progressFlow
+                            progressFlow = progressFlow,
+                            sharedArtworkModifier = sharedArtworkModifier
                         )
                     }
                 }
@@ -1301,7 +1452,8 @@ internal fun FloatingMiniPlayerPill(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit = {},
-    progressFlow: StateFlow<PlaybackProgress>? = null
+    progressFlow: StateFlow<PlaybackProgress>? = null,
+    sharedArtworkModifier: Modifier = Modifier
 ) {
     val performanceMode = LocalPerformanceMode.current
     val haptic = LocalHapticFeedback.current
@@ -1319,7 +1471,16 @@ internal fun FloatingMiniPlayerPill(
     val latestPerfMode by rememberUpdatedState(performanceMode)
 
     val bg = MaterialTheme.colorScheme.background
-    val pillBg = MaterialTheme.colorScheme.surfaceContainerHigh.opaqueOver(bg, 0.96f)
+    val blurMode = resolveBlurRenderMode(
+        blurEnabled = LocalBlurEffectsEnabled.current,
+        performanceMode = performanceMode
+    )
+    val pillBg = resolveFrostedSurfaceColor(
+        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+        background = bg,
+        mode = blurMode,
+        defaultOpaqueAlpha = 0.96f
+    )
     val pillBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.85f)
 
     Surface(
@@ -1335,6 +1496,11 @@ internal fun FloatingMiniPlayerPill(
             .testTag("mini_player_pill")
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
+            FrostedBlurBackingLayer(
+                shape = CircleShape,
+                mode = blurMode,
+                modifier = Modifier.matchParentSize()
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1465,7 +1631,9 @@ internal fun FloatingMiniPlayerPill(
                         decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
                         shapeOverride = FastListThumbnailShape,
                         showHairlineBorder = true,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier
+                            .size(44.dp)
+                            .then(sharedArtworkModifier)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -1608,8 +1776,18 @@ internal fun FloatingExpressiveNavDock(
     onSelectTab: (CadenceTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val performanceMode = LocalPerformanceMode.current
+    val blurMode = resolveBlurRenderMode(
+        blurEnabled = LocalBlurEffectsEnabled.current,
+        performanceMode = performanceMode
+    )
     val bg = MaterialTheme.colorScheme.background
-    val dockBg = MaterialTheme.colorScheme.surfaceContainerHigh.opaqueOver(bg, 0.96f)
+    val dockBg = resolveFrostedSurfaceColor(
+        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+        background = bg,
+        mode = blurMode,
+        defaultOpaqueAlpha = 0.96f
+    )
     val dockBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.85f)
     val activePillBg = MaterialTheme.colorScheme.primaryContainer.opaqueOver(dockBg, 1f)
     val inactivePillBg = MaterialTheme.colorScheme.surfaceContainer.opaqueOver(dockBg, 0.82f)
@@ -1626,23 +1804,30 @@ internal fun FloatingExpressiveNavDock(
             .wrapContentWidth()
             .testTag("floating_nav_dock")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CadenceTab.entries.forEach { tab ->
-                val selected = tab == navState.activeTab
-                val onPickTab = remember(tab, onSelectTab) { { onSelectTab(tab) } }
-                FloatingNavTabPill(
-                    tab = tab,
-                    selected = selected,
-                    activePillBg = activePillBg,
-                    inactivePillBg = inactivePillBg,
-                    activeContentColor = activeContentColor,
-                    inactiveContentColor = inactiveContentColor,
-                    onClick = onPickTab
-                )
+        Box {
+            FrostedBlurBackingLayer(
+                shape = CircleShape,
+                mode = blurMode,
+                modifier = Modifier.matchParentSize()
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CadenceTab.entries.forEach { tab ->
+                    val selected = tab == navState.activeTab
+                    val onPickTab = remember(tab, onSelectTab) { { onSelectTab(tab) } }
+                    FloatingNavTabPill(
+                        tab = tab,
+                        selected = selected,
+                        activePillBg = activePillBg,
+                        inactivePillBg = inactivePillBg,
+                        activeContentColor = activeContentColor,
+                        inactiveContentColor = inactiveContentColor,
+                        onClick = onPickTab
+                    )
+                }
             }
         }
     }

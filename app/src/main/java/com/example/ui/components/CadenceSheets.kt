@@ -452,7 +452,7 @@ fun ImportSourcesSheetContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Add Local Music",
+            text = stringResource(R.string.add_local_music_title),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)

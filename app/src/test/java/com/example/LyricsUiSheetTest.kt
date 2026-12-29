@@ -226,7 +226,7 @@ class LyricsUiSheetTest {
                 .first()
             assertEquals("Second karaoke verse", at4500.text)
             assertNotEquals(at4500.spanStyles[0].item.color, at4500.spanStyles[2].item.color)
-            assertEquals(FontWeight.Bold, at4500.spanStyles[0].item.fontWeight)
+            assertEquals(FontWeight.ExtraBold, at4500.spanStyles[0].item.fontWeight)
             assertEquals(FontWeight.Medium, at4500.spanStyles[2].item.fontWeight)
 
             // Advance live player position to 9800ms -> line 2 active, both words including final word sung

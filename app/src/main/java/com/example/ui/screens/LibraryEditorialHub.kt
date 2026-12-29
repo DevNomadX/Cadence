@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -609,64 +612,80 @@ internal fun LibrarySongsActionBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                onClick = onShuffleClick,
-                enabled = trackCount > 0,
-                shape = CircleShape,
-                color = shufflePillBg,
-                contentColor = colorScheme.onSecondaryContainer,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(36.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = trackCount > 0, role = Role.Button, onClick = onShuffleClick)
                     .testTag("library_shuffle_button")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = shufflePillBg,
+                    contentColor = colorScheme.onSecondaryContainer,
+                    modifier = Modifier.height(36.dp)
                 ) {
-                    Icon(
-                        imageVector = CadenceIcons.Shuffle,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.action_shuffle_all),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = CadenceIcons.Shuffle,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_shuffle_all),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
-            Surface(
-                onClick = onCreatePlaylistClick,
-                shape = CircleShape,
-                color = addBtnBg,
-                contentColor = colorScheme.onPrimaryContainer,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onCreatePlaylistClick)
                     .testTag("library_new_playlist_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.action_create_playlist),
-                        modifier = Modifier.size(18.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = addBtnBg,
+                    contentColor = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.action_create_playlist),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
             Box {
-                Surface(
-                    onClick = { showSortMenu = true },
-                    shape = CircleShape,
-                    color = countPillBg,
-                    contentColor = colorScheme.onSurfaceVariant,
-                    border = sortBorder,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(36.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = { showSortMenu = true })
                         .testTag("sort_button")
                 ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = countPillBg,
+                        contentColor = colorScheme.onSurfaceVariant,
+                        border = sortBorder,
+                        modifier = Modifier.height(36.dp)
+                    ) {
                     Row(
                         modifier = Modifier.padding(start = 10.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -686,6 +705,7 @@ internal fun LibrarySongsActionBar(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                }
                 }
 
                 DropdownMenu(
@@ -747,22 +767,28 @@ internal fun LibrarySubViewTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                onClick = onBack,
-                shape = CircleShape,
-                color = buttonSurface,
-                contentColor = colorScheme.onSurface,
-                border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onBack)
                     .testTag("library_subview_back_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        modifier = Modifier.size(20.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = buttonSurface,
+                    contentColor = colorScheme.onSurface,
+                    border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
@@ -795,16 +821,21 @@ internal fun LibrarySubViewTopBar(
 
             if (showSortSelector) {
                 Box {
-                    Surface(
-                        onClick = { showSortMenu = true },
-                        shape = CircleShape,
-                        color = buttonSurface,
-                        contentColor = colorScheme.onSurfaceVariant,
-                        border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.26f)),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .height(38.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = { showSortMenu = true })
                             .testTag("sort_button")
                     ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = buttonSurface,
+                            contentColor = colorScheme.onSurfaceVariant,
+                            border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.26f)),
+                            modifier = Modifier.height(38.dp)
+                        ) {
                         Row(
                             modifier = Modifier.padding(start = 10.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -822,6 +853,7 @@ internal fun LibrarySubViewTopBar(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
+                    }
                     }
                     DropdownMenu(
                         expanded = showSortMenu,
@@ -841,21 +873,27 @@ internal fun LibrarySubViewTopBar(
             }
 
             if (trailingActionIcon != null && onTrailingAction != null) {
-                Surface(
-                    onClick = onTrailingAction,
-                    shape = CircleShape,
-                    color = colorScheme.primaryContainer.opaqueOver(bg, 0.94f),
-                    contentColor = colorScheme.onPrimaryContainer,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onTrailingAction)
                         .then(if (trailingActionTestTag != null) Modifier.testTag(trailingActionTestTag) else Modifier)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = trailingActionIcon,
-                            contentDescription = trailingActionContentDescription,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primaryContainer.opaqueOver(bg, 0.94f),
+                        contentColor = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = trailingActionIcon,
+                                contentDescription = trailingActionContentDescription,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }

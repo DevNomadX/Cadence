@@ -120,10 +120,11 @@ internal class DiscoverFeedGenerator(
         val primaryMoodById = HashMap<String, String>(cleanTracks.size)
         for (t in cleanTracks) {
             val cached = snapshot.vectorsById[t.id]
-            val bpm = cached?.effectiveBpm ?: engine.effectiveBpmFor(t)
+            val knownBpm = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else 0
+            val effectiveBpm = cached?.effectiveBpm ?: engine.effectiveBpmFor(t)
             val vec = cached?.moodVector ?: engine.moodVectorFor(t)
-            bpmById[t.id] = bpm
-            energyById[t.id] = cached?.energyLevel ?: engine.energyLevelFor(bpm)
+            bpmById[t.id] = knownBpm
+            energyById[t.id] = cached?.energyLevel ?: engine.energyLevelFor(effectiveBpm)
             moodVecById[t.id] = vec
             primaryMoodById[t.id] = cached?.primaryMood ?: vec.maxByOrNull { it.value }?.key ?: "calm"
         }
@@ -358,10 +359,16 @@ internal class DiscoverFeedGenerator(
             val cue = when {
                 ageMs >= TWENTY_ONE_DAYS_MS && (t.isFavorite || t.completedPlayCount >= 2) -> "Forgotten gem"
                 t.completedPlayCount >= 2 -> "${t.completedPlayCount} full listens"
-                t.isFavorite -> "Favorite · ${bpmById[t.id] ?: 90} BPM"
+                t.isFavorite -> {
+                    val bpm = bpmById[t.id] ?: 0
+                    if (bpm > 0) "Favorite · $bpm BPM" else "Favorite"
+                }
                 t.playCount <= 1 -> "Fresh pick"
                 t.genre.isNotBlank() -> t.genre
-                else -> "${bpmById[t.id] ?: 90} BPM"
+                else -> {
+                    val bpm = bpmById[t.id] ?: 0
+                    if (bpm > 0) "$bpm BPM" else (primaryMoodById[t.id]?.replaceFirstChar { it.uppercase() } ?: "Mix pick")
+                }
             }
             t.id to cue
         }
@@ -454,8 +461,9 @@ internal class DiscoverFeedGenerator(
         }
 
         val cues = output.recommendedTracks.associate { rec ->
-            val bpm = bpmById[rec.trackId] ?: 90
-            rec.trackId to "$bpm BPM · ${rec.moodTag.replaceFirstChar { it.uppercase() }}"
+            val bpm = bpmById[rec.trackId] ?: 0
+            val moodLabel = rec.moodTag.replaceFirstChar { it.uppercase() }
+            rec.trackId to if (bpm > 0) "$bpm BPM · $moodLabel" else moodLabel
         }
 
         val section = DiscoverSection(
@@ -687,7 +695,7 @@ internal class DiscoverFeedGenerator(
                 trackCues = StableMap()
             ) to null
 
-        val anchorBpm = bpmById[anchor.id] ?: 90
+        val anchorBpm = bpmById[anchor.id] ?: 0
         val anchorMoodVec = moodVecById[anchor.id].orEmpty()
         val anchorMood = primaryMoodById[anchor.id] ?: "calm"
         val anchorArtist = anchor.artist.trim().lowercase(Locale.ROOT)
@@ -699,9 +707,13 @@ internal class DiscoverFeedGenerator(
 
         val others = tracks.filterNot { it.id == anchor.id }.ifEmpty { tracks }
         val scored = others.map { t ->
-            val tBpm = bpmById[t.id] ?: 90
-            val bpmDelta = abs(tBpm - anchorBpm)
-            val bpmScore = (1.0 - (bpmDelta / 60.0)).coerceIn(0.0, 1.0)
+            val tBpm = bpmById[t.id] ?: 0
+            val bpmScore = if (anchorBpm > 0 && tBpm > 0) {
+                val bpmDelta = abs(tBpm - anchorBpm)
+                (1.0 - (bpmDelta / 60.0)).coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
             val moodSim = engine.moodSimilarity(anchorMoodVec, moodVecById[t.id].orEmpty())
             val sameGenre = anchorGenre.isNotEmpty() && t.genre.trim().lowercase(Locale.ROOT) == anchorGenre
             val sameArtist = anchorArtist.isNotEmpty() &&
@@ -730,7 +742,7 @@ internal class DiscoverFeedGenerator(
         val picked = pickDistinctTracks(scored, usedIds, targetSize, fallbackPool = others)
 
         val cues = picked.associate { t ->
-            val tBpm = bpmById[t.id] ?: 90
+            val tBpm = bpmById[t.id] ?: 0
             val cue = when {
                 anchorArtist.isNotEmpty() && anchorArtist != "unknown artist" &&
                     t.artist.trim().lowercase(Locale.ROOT) == anchorArtist -> "Same artist"
@@ -738,7 +750,7 @@ internal class DiscoverFeedGenerator(
                     t.genre.trim().lowercase(Locale.ROOT) == anchorGenre -> t.genre
                 anchorLanguage != null &&
                     t.language?.trim()?.equals(anchorLanguage, ignoreCase = true) == true -> anchorLanguage
-                abs(tBpm - anchorBpm) <= 12 -> "$tBpm BPM match"
+                anchorBpm > 0 && tBpm > 0 && abs(tBpm - anchorBpm) <= 12 -> "$tBpm BPM match"
                 else -> "${(primaryMoodById[t.id] ?: anchorMood).replaceFirstChar { it.uppercase() }} vibe"
             }
             t.id to cue

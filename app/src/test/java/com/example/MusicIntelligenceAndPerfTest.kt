@@ -598,17 +598,20 @@ class MusicIntelligenceAndPerfTest {
         composeRule.onNodeWithTag("discover_play_all_made_for_you").performClick()
         assertTrue(playedCount > 0)
 
-        // Scroll through all 6 sections to confirm they exist
-        DiscoverCategory.entries.forEach { category ->
-            composeRule.onNodeWithTag("discover_list")
-                .performScrollToNode(hasTestTag("discover_section_${category.id}"))
-            composeRule.onNodeWithTag("discover_section_${category.id}").assertIsDisplayed()
-        }
+        // Scroll through remaining Discover sections (SMART_MIX is merged into Made for you)
+        DiscoverCategory.entries
+            .filter { it != DiscoverCategory.SMART_MIX }
+            .forEach { category ->
+                composeRule.onNodeWithTag("discover_list")
+                    .performScrollToNode(hasTestTag("discover_section_${category.id}"))
+                composeRule.onNodeWithTag("discover_section_${category.id}").assertIsDisplayed()
+            }
+        composeRule.onNodeWithTag("discover_section_${DiscoverCategory.SMART_MIX.id}").assertDoesNotExist()
 
-        // Open Tune Mix sheet, verify clean header (no JSON debug UI), and save playlist
+        // Open Tune Mix sheet from the unified flagship card, verify clean header (no JSON debug UI), and save playlist
         composeRule.onNodeWithTag("discover_list")
-            .performScrollToNode(hasTestTag("discover_tune_smart_mix_button"))
-        composeRule.onNodeWithTag("discover_tune_smart_mix_button").performClick()
+            .performScrollToNode(hasTestTag("discover_tune_daily_mix_button"))
+        composeRule.onNodeWithTag("discover_tune_daily_mix_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("smart_mix_result_title").assertIsDisplayed()
         composeRule.onNodeWithTag("smart_mix_result_subtitle").assertIsDisplayed()
@@ -1079,14 +1082,14 @@ class MusicIntelligenceAndPerfTest {
         val queueBounds = composeRule.onNodeWithTag("queue_button").getUnclippedBoundsInRoot()
 
         assertTrue("Drag handle must sit above 4-element header", dragHandleBounds.bottom <= minimizeBounds.top + 1.dp)
-        assertEquals("Minimize circle must be 42dp wide", 42f, (minimizeBounds.right - minimizeBounds.left).value, 1f)
-        assertEquals("Minimize circle must be 42dp tall", 42f, (minimizeBounds.bottom - minimizeBounds.top).value, 1f)
+        assertEquals("Minimize button touch target must be 48dp wide", 48f, (minimizeBounds.right - minimizeBounds.left).value, 1f)
+        assertEquals("Minimize button touch target must be 48dp tall", 48f, (minimizeBounds.bottom - minimizeBounds.top).value, 1f)
         assertEquals("Status pill must be 42dp tall", 42f, (statusPillBounds.bottom - statusPillBounds.top).value, 1f)
         assertEquals("Left Minimize -> Status pill gap must be 8dp", 8f, (statusPillBounds.left - minimizeBounds.right).value, 1f)
-        assertEquals("Audio output circle must be 42dp wide", 42f, (outputBounds.right - outputBounds.left).value, 1f)
-        assertEquals("Audio output circle must be 42dp tall", 42f, (outputBounds.bottom - outputBounds.top).value, 1f)
-        assertEquals("Queue circle must be 42dp wide", 42f, (queueBounds.right - queueBounds.left).value, 1f)
-        assertEquals("Queue circle must be 42dp tall", 42f, (queueBounds.bottom - queueBounds.top).value, 1f)
+        assertEquals("Audio output button touch target must be 48dp wide", 48f, (outputBounds.right - outputBounds.left).value, 1f)
+        assertEquals("Audio output button touch target must be 48dp tall", 48f, (outputBounds.bottom - outputBounds.top).value, 1f)
+        assertEquals("Queue button touch target must be 48dp wide", 48f, (queueBounds.right - queueBounds.left).value, 1f)
+        assertEquals("Queue button touch target must be 48dp tall", 48f, (queueBounds.bottom - queueBounds.top).value, 1f)
         assertEquals("Right Output -> Queue gap must be 8dp", 8f, (queueBounds.left - outputBounds.right).value, 1f)
         assertTrue("Status pill must not overlap Audio output circle", statusPillBounds.right < outputBounds.left)
 
@@ -1147,9 +1150,9 @@ class MusicIntelligenceAndPerfTest {
         val lyricsBounds = composeRule.onNodeWithTag("lyrics_pill").getUnclippedBoundsInRoot()
         val timerBounds = composeRule.onNodeWithTag("timer_pill").getUnclippedBoundsInRoot()
         val moodBounds = composeRule.onNodeWithTag("match_mood_pill").getUnclippedBoundsInRoot()
-        assertEquals("Lyrics pill height must be 40dp", 40f, (lyricsBounds.bottom - lyricsBounds.top).value, 1f)
-        assertEquals("Timer pill height must be 40dp", 40f, (timerBounds.bottom - timerBounds.top).value, 1f)
-        assertEquals("Match Mood pill height must be 40dp", 40f, (moodBounds.bottom - moodBounds.top).value, 1f)
+        assertEquals("Lyrics pill touch target height must be 48dp", 48f, (lyricsBounds.bottom - lyricsBounds.top).value, 1f)
+        assertEquals("Timer pill touch target height must be 48dp", 48f, (timerBounds.bottom - timerBounds.top).value, 1f)
+        assertEquals("Match Mood pill touch target height must be 48dp", 48f, (moodBounds.bottom - moodBounds.top).value, 1f)
         assertEquals("Lyrics -> Timer gap must be 10dp", 10f, (timerBounds.left - lyricsBounds.right).value, 1f)
         assertEquals("Timer -> Match Mood gap must be 10dp", 10f, (moodBounds.left - timerBounds.right).value, 1f)
         assertTrue(

@@ -27,6 +27,11 @@ import com.example.data.AudioSettings
 import com.example.data.PreferencesRepository
 import com.example.data.lyrics.EmbeddedLyricsExtractor
 import com.example.data.lyrics.OfflineLyricsLoader
+import com.example.widget.CadencePlayerWidgetProvider
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +57,7 @@ class CadencePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var crossfadePlayer: ExoPlayer? = null
     private lateinit var sessionBroadcaster: AudioEffectSessionBroadcaster
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -66,7 +72,12 @@ class CadencePlaybackService : MediaSessionService() {
     private var isPausingForAudioFocus: Boolean = false
     private var hasAudioFocus: Boolean = false
     private var resumeOnAudioFocusGain: Boolean = false
+    private var isCrossfading: Boolean = false
+    private var isPerformingHandoff: Boolean = false
+    private var crossfadeNextMediaItemIndex: Int = C.INDEX_UNSET
+    private var crossfadeTotalMs: Long = 0L
     private var crossfadeVolumeScale: Float = 1.0f
+    private var crossfadeIncomingScale: Float = 0.0f
     private var audioFocusVolumeScale: Float = 1.0f
 
     internal val playerForTesting: ExoPlayer?
@@ -140,6 +151,7 @@ class CadencePlaybackService : MediaSessionService() {
         isPausingForAudioFocus = true
         try {
             player.pause()
+            crossfadePlayer?.pause()
         } finally {
             isPausingForAudioFocus = false
         }
@@ -176,12 +188,20 @@ class CadencePlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val player = exoPlayer
             if (isPlaying) {
+                if (isCrossfading) {
+                    crossfadePlayer?.play()
+                }
                 maybeStartFadeMonitor()
-            } else {
+            } else if (!isPerformingHandoff) {
                 stopFadeMonitor()
+                cancelAndReleaseCrossfadePlayer()
                 crossfadeVolumeScale = 1.0f
                 applyEffectiveVolume()
+            }
+            if (player != null) {
+                updateWidgetFromPlayer(player)
             }
         }
 
@@ -209,7 +229,12 @@ class CadencePlaybackService : MediaSessionService() {
                         isInInterTrackGapPause = false
                     }
                 }
+                updateWidgetFromPlayer(player)
                 return
+            }
+
+            if (!isPerformingHandoff && isCrossfading) {
+                cancelAndReleaseCrossfadePlayer()
             }
 
             if (settings.crossfadeDurationSec > 0 && player.isPlaying) {
@@ -218,6 +243,7 @@ class CadencePlaybackService : MediaSessionService() {
                 crossfadeVolumeScale = 1.0f
                 applyEffectiveVolume()
             }
+            updateWidgetFromPlayer(player)
         }
 
         override fun onPositionDiscontinuity(
@@ -225,8 +251,9 @@ class CadencePlaybackService : MediaSessionService() {
             newPosition: Player.PositionInfo,
             reason: Int
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !isPerformingHandoff) {
                 cancelGapDelay()
+                cancelAndReleaseCrossfadePlayer()
                 crossfadeVolumeScale = 1.0f
                 applyEffectiveVolume()
             }
@@ -289,6 +316,7 @@ class CadencePlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             cancelGapDelay()
             stopFadeMonitor()
+            cancelAndReleaseCrossfadePlayer()
             crossfadeVolumeScale = 1.0f
             applyEffectiveVolume()
         }
@@ -371,9 +399,58 @@ class CadencePlaybackService : MediaSessionService() {
             maybeStartFadeMonitor()
         } else {
             stopFadeMonitor()
+            cancelAndReleaseCrossfadePlayer()
             crossfadeVolumeScale = 1.0f
             applyEffectiveVolume()
         }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        val action = intent?.action
+        val player = exoPlayer
+        if (player != null && action != null) {
+            when (action) {
+                CadencePlayerWidgetProvider.ACTION_TOGGLE_PLAY_PAUSE -> {
+                    if (player.isPlaying) player.pause() else player.play()
+                    updateWidgetFromPlayer(player)
+                }
+
+                CadencePlayerWidgetProvider.ACTION_NEXT -> {
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        if (!player.playWhenReady) player.play()
+                    }
+                    updateWidgetFromPlayer(player)
+                }
+
+                CadencePlayerWidgetProvider.ACTION_PREVIOUS -> {
+                    if (player.currentPosition > PREVIOUS_RESTART_THRESHOLD_MS) {
+                        player.seekTo(0L)
+                    } else if (player.hasPreviousMediaItem()) {
+                        player.seekToPreviousMediaItem()
+                    }
+                    updateWidgetFromPlayer(player)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun updateWidgetFromPlayer(player: ExoPlayer) {
+        val currentItem = player.currentMediaItem ?: return
+        val metadata = currentItem.mediaMetadata
+        val existing = CadencePlayerWidgetProvider.readSnapshot(this)
+        val title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: existing.title
+        val artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: existing.artist
+        val artworkPath = metadata.artworkUri?.toString()?.takeIf { it.isNotBlank() } ?: existing.artworkPath
+        CadencePlayerWidgetProvider.updateSnapshotAndRefresh(
+            context = this,
+            title = title,
+            artist = artist,
+            artworkPath = artworkPath,
+            isPlaying = player.isPlaying
+        )
     }
 
     private fun requestAudioFocus(): Boolean {
@@ -424,9 +501,45 @@ class CadencePlaybackService : MediaSessionService() {
     private fun applyEffectiveVolume() {
         val player = exoPlayer ?: return
         val effective = (crossfadeVolumeScale * audioFocusVolumeScale).coerceIn(0f, 1f)
-        if (kotlin.math.abs(player.volume - effective) > 0.01f) {
+        if (abs(player.volume - effective) > 0.01f) {
             player.volume = effective
         }
+        val secondary = crossfadePlayer
+        if (secondary != null && isCrossfading) {
+            val secondaryEffective = (crossfadeIncomingScale * audioFocusVolumeScale).coerceIn(0f, 1f)
+            if (abs(secondary.volume - secondaryEffective) > 0.01f) {
+                secondary.volume = secondaryEffective
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun obtainCrossfadePlayer(): ExoPlayer {
+        crossfadePlayer?.let { return it }
+        val renderersFactory = FloatOutputRenderersFactory(this)
+        return ExoPlayer.Builder(this, renderersFactory)
+            .setAudioAttributes(buildMusicAudioAttributes(), /* handleAudioFocus = */ false)
+            .setHandleAudioBecomingNoisy(false)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+            .also {
+                it.volume = 0f
+                crossfadePlayer = it
+            }
+    }
+
+    private fun cancelAndReleaseCrossfadePlayer() {
+        isCrossfading = false
+        crossfadeNextMediaItemIndex = C.INDEX_UNSET
+        crossfadeTotalMs = 0L
+        crossfadeIncomingScale = 0f
+        crossfadePlayer?.run {
+            runCatching {
+                stop()
+                release()
+            }
+        }
+        crossfadePlayer = null
     }
 
     private fun cancelGapDelay() {
@@ -448,32 +561,90 @@ class CadencePlaybackService : MediaSessionService() {
                 val player = exoPlayer ?: break
                 val fadeMs = currentSettings.crossfadeDurationSec * 1000L
                 if (!player.isPlaying || fadeMs <= 0L) {
-                    crossfadeVolumeScale = 1.0f
-                    applyEffectiveVolume()
+                    if (!isPerformingHandoff) {
+                        cancelAndReleaseCrossfadePlayer()
+                        crossfadeVolumeScale = 1.0f
+                        applyEffectiveVolume()
+                    }
                     break
                 }
+
                 val duration = player.duration
                 val position = player.currentPosition
-                if (duration > fadeMs * 2L) {
-                    val halfFade = (fadeMs / 2L).coerceAtLeast(250L)
-                    val remaining = (duration - position).coerceAtLeast(0L)
-                    val targetVolume = when {
-                        remaining < halfFade && player.hasNextMediaItem() ->
-                            (remaining.toFloat() / halfFade.toFloat()).coerceIn(0.08f, 1.0f)
-                        position < halfFade ->
-                            (position.toFloat() / halfFade.toFloat()).coerceIn(0.15f, 1.0f)
-                        else -> 1.0f
+                val remaining = (duration - position).coerceAtLeast(0L)
+                val canCrossfade = duration > fadeMs * 2L &&
+                    player.hasNextMediaItem() &&
+                    player.repeatMode != Player.REPEAT_MODE_ONE
+
+                if (canCrossfade && remaining <= fadeMs) {
+                    if (!isCrossfading) {
+                        val nextIdx = player.nextMediaItemIndex
+                        if (nextIdx != C.INDEX_UNSET && nextIdx < player.mediaItemCount) {
+                            val nextItem = player.getMediaItemAt(nextIdx)
+                            val secondary = obtainCrossfadePlayer()
+                            secondary.setMediaItem(nextItem)
+                            secondary.playbackParameters = player.playbackParameters
+                            secondary.volume = 0f
+                            secondary.prepare()
+                            secondary.play()
+                            isCrossfading = true
+                            crossfadeNextMediaItemIndex = nextIdx
+                            crossfadeTotalMs = remaining.coerceAtLeast(300L)
+                        }
                     }
-                    crossfadeVolumeScale = targetVolume
-                    applyEffectiveVolume()
-                    val nextDelay = if (remaining < halfFade + 800L || position < halfFade + 400L) 60L else 400L
-                    delay(nextDelay)
-                } else {
-                    crossfadeVolumeScale = 1.0f
-                    applyEffectiveVolume()
-                    delay(500L)
+
+                    if (isCrossfading) {
+                        val total = crossfadeTotalMs.coerceAtLeast(300L)
+                        val progress = (1f - remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        val (outGain, inGain) = computeEqualPowerCrossfadeGains(progress)
+                        crossfadeVolumeScale = outGain
+                        crossfadeIncomingScale = inGain
+                        applyEffectiveVolume()
+
+                        if (remaining <= CROSSFADE_HANDOFF_LEAD_MS || progress >= 0.99f) {
+                            performCrossfadeHandoff(player)
+                            delay(250L)
+                            continue
+                        }
+                        delay(CROSSFADE_TICK_MS)
+                        continue
+                    }
+                } else if (isCrossfading) {
+                    cancelAndReleaseCrossfadePlayer()
                 }
+
+                crossfadeVolumeScale = 1.0f
+                applyEffectiveVolume()
+                val nextDelay = if (canCrossfade && remaining <= fadeMs + 1_200L) 80L else 400L
+                delay(nextDelay)
             }
+        }
+    }
+
+    private fun performCrossfadeHandoff(primary: ExoPlayer) {
+        val targetIndex = crossfadeNextMediaItemIndex
+        val secondary = crossfadePlayer
+        if (targetIndex == C.INDEX_UNSET || targetIndex >= primary.mediaItemCount || secondary == null) {
+            cancelAndReleaseCrossfadePlayer()
+            crossfadeVolumeScale = 1.0f
+            applyEffectiveVolume()
+            return
+        }
+
+        isPerformingHandoff = true
+        try {
+            val handoffPos = secondary.currentPosition.coerceAtLeast(0L)
+            primary.seekTo(targetIndex, handoffPos)
+            crossfadeVolumeScale = 1.0f
+            crossfadeIncomingScale = 0.0f
+            applyEffectiveVolume()
+            if (!primary.playWhenReady) {
+                primary.play()
+            }
+            cancelAndReleaseCrossfadePlayer()
+            updateWidgetFromPlayer(primary)
+        } finally {
+            isPerformingHandoff = false
         }
     }
 
@@ -505,6 +676,7 @@ class CadencePlaybackService : MediaSessionService() {
     override fun onDestroy() {
         stopFadeMonitor()
         cancelGapDelay()
+        cancelAndReleaseCrossfadePlayer()
         abandonAudioFocus()
         serviceScope.cancel()
         acousticEnhancer.release()
@@ -523,6 +695,21 @@ class CadencePlaybackService : MediaSessionService() {
 
     companion object {
         private const val NON_GAPLESS_GAP_MS = 600L
+        private const val CROSSFADE_TICK_MS = 50L
+        private const val CROSSFADE_HANDOFF_LEAD_MS = 80L
+        private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         internal const val DUCK_VOLUME_SCALE = 0.22f
+
+        /**
+         * Equal-power crossfade gain curve avoiding mid-transition loudness dips.
+         * Returns (outgoingGain, incomingGain) in [0f, 1f] where out² + in² ≈ 1.0.
+         */
+        internal fun computeEqualPowerCrossfadeGains(progress: Float): Pair<Float, Float> {
+            val clamped = progress.coerceIn(0f, 1f)
+            val angle = clamped.toDouble() * (PI / 2.0)
+            val outgoing = cos(angle).toFloat().coerceIn(0f, 1f)
+            val incoming = sin(angle).toFloat().coerceIn(0f, 1f)
+            return outgoing to incoming
+        }
     }
 }

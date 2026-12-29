@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SessionSnapshotItemEntity::class
     ],
     version = 6,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class CadenceDatabase : RoomDatabase() {
 
@@ -129,7 +129,6 @@ abstract class CadenceDatabase : RoomDatabase() {
                     "cadence_library.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

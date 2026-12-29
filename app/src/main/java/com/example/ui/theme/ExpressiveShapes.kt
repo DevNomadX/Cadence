@@ -42,9 +42,48 @@ enum class ExpressiveArtworkShape(
 
     fun toComposeShape(): Shape = cachedShape
 
+    /**
+     * Returns a gently morphed silhouette between paused (`playProgress = 0f`) and playing
+     * (`playProgress = 1f`) states while preserving the user's selected expressive shape identity.
+     */
+    fun toMorphedShape(playProgress: Float): Shape {
+        val t = playProgress.coerceIn(0f, 1f)
+        if (t >= 0.999f) return cachedShape
+        return when (this) {
+            SCALLOP -> ScallopedCircleShape(
+                lobes = 10,
+                amplitudeFraction = 0.018f + (0.052f - 0.018f) * t
+            )
+            SQUIRCLE -> SuperellipseSquircleShape(
+                exponent = 4.6f + (3.2f - 4.6f) * t
+            )
+            CLOVER -> SoftCloverShape(
+                amplitudeFraction = 0.048f + (0.115f - 0.048f) * t
+            )
+            ARCH -> {
+                val bottomPct = (26 + ((14 - 26) * t)).toInt().coerceIn(14, 26)
+                RoundedCornerShape(
+                    topStartPercent = 50,
+                    topEndPercent = 50,
+                    bottomStartPercent = bottomPct,
+                    bottomEndPercent = bottomPct
+                )
+            }
+        }
+    }
+
     companion object {
         fun fromId(id: String?): ExpressiveArtworkShape =
             entries.firstOrNull { it.id == id } ?: SCALLOP
+
+        /** Quantizes morph progress to 1/48 steps so cached shape outlines stay fast on low-RAM GPUs. */
+        fun quantizeMorphProgress(progress: Float): Float {
+            val clamped = progress.coerceIn(0f, 1f)
+            return kotlin.math.round(clamped * 48f) / 48f
+        }
+
+        fun targetMorphProgress(isPlaying: Boolean, performanceMode: Boolean): Float =
+            if (performanceMode || isPlaying) 1f else 0f
     }
 }
 

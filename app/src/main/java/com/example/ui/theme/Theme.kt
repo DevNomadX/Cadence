@@ -45,18 +45,18 @@ fun Color.opaqueOver(background: Color, alpha: Float): Color =
     this.copy(alpha = alpha).compositeOver(background)
 
 val ExpressiveM3Shapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    extraSmall = RoundedCornerShape(CadenceRadii.extraSmall),
+    small = RoundedCornerShape(CadenceRadii.small),
+    medium = RoundedCornerShape(CadenceRadii.card),
+    large = RoundedCornerShape(CadenceRadii.cardLarge),
+    extraLarge = RoundedCornerShape(CadenceRadii.extraLarge)
 )
 
 @Composable
 private fun animateColor(target: Color): Color =
     animateColorAsState(
         targetValue = target,
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = tween(durationMillis = CadenceMotion.DURATION_SLOW_MS),
         label = "theme_color"
     ).value
 

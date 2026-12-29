@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -54,7 +55,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -459,8 +463,20 @@ private fun LyricsBodyContent(
                 } else {
                     val isActive = lyrics.isSynced && idx == activeIndex
                     val isPast = lyrics.isSynced && activeIndex >= 0 && idx < activeIndex
+                    val nextTimestampMs = remember(lyrics.lines, idx) {
+                        var found: Long? = null
+                        for (j in (idx + 1) until lyrics.lines.size) {
+                            val candidate = lyrics.lines[j].timestampMs
+                            if (candidate != null && (line.timestampMs == null || candidate > line.timestampMs)) {
+                                found = candidate
+                                break
+                            }
+                        }
+                        found
+                    }
                     LyricLineRow(
                         line = line,
+                        nextLineTimestampMs = nextTimestampMs,
                         staticText = staticLineTexts[idx],
                         isRtlLine = lineIsRtlFlags[idx],
                         index = idx,
@@ -585,6 +601,7 @@ private suspend fun LazyListState.scrollActiveLineToCenter(
 @Composable
 private fun LyricLineRow(
     line: LyricLine,
+    nextLineTimestampMs: Long?,
     staticText: AnnotatedString,
     isRtlLine: Boolean,
     index: Int,
@@ -685,45 +702,75 @@ private fun LyricLineRow(
         shape = RoundedCornerShape(16.dp),
         modifier = rowModifier
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (timestamp != null) {
-                Text(
-                    text = formatDuration(timestamp),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                    color = if (isActive) sungColor else colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                )
-            }
-
-            val textScaleModifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp)
-                .graphicsLayer {
-                    scaleX = textScale
-                    scaleY = textScale
-                    transformOrigin = scalePivot
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (timestamp != null) {
+                    Text(
+                        text = formatDuration(timestamp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                        color = if (isActive) sungColor else colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
                 }
 
-            if (isActive && line.isWordSynced) {
-                WordSyncedActiveLineText(
+                val textScaleModifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+                    .graphicsLayer {
+                        scaleX = textScale
+                        scaleY = textScale
+                        transformOrigin = scalePivot
+                    }
+
+                if (isActive && line.isWordSynced) {
+                    WordSyncedActiveLineText(
+                        line = line,
+                        positionProvider = positionProvider,
+                        sungColor = sungColor,
+                        upcomingColor = upcomingInActiveColor,
+                        textStyle = baseTextStyle,
+                        modifier = textScaleModifier
+                    )
+                } else if (isActive && timestamp != null && !performanceMode) {
+                    LineSyncedKaraokeText(
+                        text = staticText,
+                        line = line,
+                        nextLineTimestampMs = nextLineTimestampMs,
+                        isRtlLine = isRtlLine,
+                        positionProvider = positionProvider,
+                        sungColor = sungColor,
+                        upcomingColor = upcomingInActiveColor,
+                        textStyle = baseTextStyle,
+                        modifier = textScaleModifier
+                    )
+                } else {
+                    Text(
+                        text = staticText,
+                        style = baseTextStyle,
+                        color = if (isActive) sungColor else inactiveColor,
+                        modifier = textScaleModifier
+                    )
+                }
+            }
+
+            if (isActive && timestamp != null && !performanceMode) {
+                KaraokeLineProgressBar(
                     line = line,
+                    nextLineTimestampMs = nextLineTimestampMs,
+                    isRtlLine = isRtlLine,
                     positionProvider = positionProvider,
-                    sungColor = sungColor,
-                    upcomingColor = upcomingInActiveColor,
-                    textStyle = baseTextStyle,
-                    modifier = textScaleModifier
-                )
-            } else {
-                Text(
-                    text = staticText,
-                    style = baseTextStyle,
-                    color = if (isActive) sungColor else inactiveColor,
-                    modifier = textScaleModifier
+                    color = sungColor.copy(alpha = 0.55f),
+                    trackColor = colorScheme.onSurface.copy(alpha = 0.08f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(2.5.dp)
                 )
             }
         }
@@ -784,7 +831,127 @@ private fun WordSyncedActiveLineText(
 }
 
 /**
- * Builds a single [AnnotatedString] with per-word [SpanStyle] color interpolation.
+ * Computes normalized karaoke fill progress (`0f..1f`) across a lyric line,
+ * preferring explicit word timestamps when available and falling back to
+ * the span between [line.timestampMs] and [nextLineTimestampMs].
+ */
+internal fun computeLyricLineProgress(
+    line: LyricLine,
+    nextLineTimestampMs: Long?,
+    positionMs: Long
+): Float {
+    val startMs = line.timestampMs ?: return 0f
+    val wordEndMs = line.words.lastOrNull()?.let { lastWord ->
+        lastWord.endTimeMs?.takeIf { it > startMs } ?: (lastWord.startTimeMs + 850L)
+    }
+    val explicitEndMs = line.endTimestampMs?.takeIf { it > startMs && it != Long.MAX_VALUE }
+    val endMs = explicitEndMs
+        ?: wordEndMs?.takeIf { it > startMs }
+        ?: nextLineTimestampMs?.takeIf { it > startMs }
+        ?: (startMs + 4000L)
+    val duration = (endMs - startMs).coerceAtLeast(1L)
+    return ((positionMs - startMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+}
+
+/**
+ * Isolated draw-phase hairline progress bar sweeping along the bottom edge of the active lyric pill.
+ */
+@Composable
+private fun KaraokeLineProgressBar(
+    line: LyricLine,
+    nextLineTimestampMs: Long?,
+    isRtlLine: Boolean,
+    positionProvider: () -> Long,
+    color: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.testTag("lyric_karaoke_progress_bar")) {
+        val progress = computeLyricLineProgress(line, nextLineTimestampMs, positionProvider())
+        val y = size.height / 2f
+        drawLine(
+            color = trackColor,
+            start = Offset(0f, y),
+            end = Offset(size.width, y),
+            strokeWidth = size.height,
+            cap = StrokeCap.Round
+        )
+        if (progress > 0f) {
+            val fillWidth = size.width * progress
+            val startX = if (isRtlLine) size.width else 0f
+            val endX = if (isRtlLine) size.width - fillWidth else fillWidth
+            drawLine(
+                color = color,
+                start = Offset(startX, y),
+                end = Offset(endX, y),
+                strokeWidth = size.height,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+/**
+ * Smooth progressive karaoke fill for standard line-synced `.lrc` lines using a single
+ * [Text] with horizontal gradient brush so RTL/BiDi cursive shaping remains unbroken.
+ */
+@Composable
+private fun LineSyncedKaraokeText(
+    text: AnnotatedString,
+    line: LyricLine,
+    nextLineTimestampMs: Long?,
+    isRtlLine: Boolean,
+    positionProvider: () -> Long,
+    sungColor: Color,
+    upcomingColor: Color,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val progress = computeLyricLineProgress(line, nextLineTimestampMs, positionProvider())
+    val highlightColor = remember(sungColor, upcomingColor, progress) {
+        lerp(upcomingColor, sungColor, (0.35f + progress * 0.65f).coerceIn(0f, 1f))
+    }
+    val gradientColors = remember(sungColor, upcomingColor, highlightColor, isRtlLine) {
+        if (isRtlLine) {
+            listOf(upcomingColor, highlightColor, sungColor)
+        } else {
+            listOf(sungColor, highlightColor, upcomingColor)
+        }
+    }
+    val styledBrush = remember(gradientColors, progress, isRtlLine) {
+        val lead = (progress - 0.14f).coerceIn(0f, 1f)
+        val trail = (progress + 0.14f).coerceIn(0f, 1f)
+        if (isRtlLine) {
+            Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0f to upcomingColor,
+                    (1f - trail).coerceIn(0f, 1f) to upcomingColor,
+                    (1f - progress).coerceIn(0f, 1f) to highlightColor,
+                    (1f - lead).coerceIn(0f, 1f) to sungColor,
+                    1f to sungColor
+                )
+            )
+        } else {
+            Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0f to sungColor,
+                    lead to sungColor,
+                    progress to highlightColor,
+                    trail to upcomingColor,
+                    1f to upcomingColor
+                )
+            )
+        }
+    }
+    Text(
+        text = text,
+        style = textStyle.copy(brush = styledBrush),
+        modifier = modifier.testTag("lyric_line_karaoke_active")
+    )
+}
+
+/**
+ * Builds a single [AnnotatedString] with per-word [SpanStyle] karaoke fill interpolation.
  * Keeping the entire line inside one `Text` composable guarantees native Android BiDi layout
  * and unbroken Arabic/Persian/Urdu cursive ligature shaping across word boundaries.
  */
@@ -816,9 +983,24 @@ internal fun buildWordSyncedAnnotatedString(
             progress <= 0f -> upcomingColor
             else -> lerp(upcomingColor, sungColor, progress)
         }
-        val weight = if (progress > 0f) FontWeight.Bold else FontWeight.Medium
+        val activeWordHighlight = if (progress > 0f && progress < 1f) {
+            sungColor.copy(alpha = 0.14f)
+        } else {
+            Color.Transparent
+        }
+        val weight = when {
+            progress >= 1f -> FontWeight.Bold
+            progress > 0f -> FontWeight.ExtraBold
+            else -> FontWeight.Medium
+        }
 
-        withStyle(SpanStyle(color = wordColor, fontWeight = weight)) {
+        withStyle(
+            SpanStyle(
+                color = wordColor,
+                fontWeight = weight,
+                background = activeWordHighlight
+            )
+        ) {
             append(word.text)
         }
     }

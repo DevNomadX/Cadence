@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +69,9 @@ import com.example.data.intelligence.RoutineMixType
 import com.example.data.intelligence.SmartMoodTag
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
+import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.FourPointStarShape
@@ -79,7 +83,7 @@ import com.example.ui.theme.opaqueOver
 import java.util.Locale
 
 // Cached shapes for zero per-frame allocations on low-end GPUs
-private val RoutineCardShape = RoundedCornerShape(28.dp)
+private val RoutineCardShape = CadenceShapes.cardLarge
 private val RoutineArtShape = RoundedCornerShape(18.dp)
 private val MoodTileShape = RoundedCornerShape(24.dp)
 private val DailyMixCardShape = RoundedCornerShape(26.dp)
@@ -150,25 +154,12 @@ private fun DiscoverHeaderCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = colorScheme.surfaceContainerHigh,
-        contentColor = colorScheme.onSurface,
+    CadenceCircleActionButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
         modifier = modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
+    )
 }
 
 // --- Section 1: For This Moment (Context-Aware Routine Mixes) ---
@@ -441,67 +432,81 @@ private fun DiscoverForThisMomentCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onPlayMix)
                         .testTag("discover_routine_play_${mix.type.id}")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.discover_routine_play_mix),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.discover_routine_play_mix),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.surfaceContainerHighest.opaqueOver(cardColor, 0.94f),
-                    contentColor = colorScheme.onSurface,
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.30f)),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onInspectTuneMix)
                         .testTag("discover_routine_tune_${mix.type.id}")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.surfaceContainerHighest.opaqueOver(cardColor, 0.94f),
+                        contentColor = colorScheme.onSurface,
+                        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.30f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
                     ) {
-                        Icon(
-                            imageVector = CadenceIcons.Tune,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.discover_routine_inspect_tune),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = CadenceIcons.Tune,
+                                contentDescription = null,
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.discover_routine_inspect_tune),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -514,6 +519,7 @@ private fun DiscoverForThisMomentCard(
 @Composable
 internal fun DiscoverMoodPlaylistsEditorialShelf(
     playlists: List<MoodSmartPlaylist>,
+    artworkShape: ExpressiveArtworkShape = ExpressiveArtworkShape.SQUIRCLE,
     onPlayMoodPlaylist: (StableList<Track>) -> Unit,
     onSeeAllMoods: () -> Unit,
     modifier: Modifier = Modifier
@@ -569,17 +575,21 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
                     .weight(1f)
                     .testTag("discover_mood_playlists_header")
             )
-            Surface(
-                shape = CircleShape,
-                color = pillBg,
-                contentColor = colorScheme.onSurfaceVariant,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(34.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onSeeAllMoods)
                     .testTag("discover_mood_playlists_see_all")
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = pillBg,
+                    contentColor = colorScheme.onSurfaceVariant,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
+                    modifier = Modifier.height(34.dp)
+                ) {
                 Row(
                     modifier = Modifier.padding(start = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -591,18 +601,19 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
                         maxLines = 1,
                         softWrap = false
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("discover_mood_playlists_row")
@@ -612,50 +623,15 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
                 key = { playlist -> "discover_mood_${playlist.mood.name}" },
                 contentType = { "discover_mood_card" }
             ) { playlist ->
-                val (tileSurface, badgeBg, badgeTint, icon, badgeShape) = when (playlist.mood) {
-                    SmartMoodTag.LATE_NIGHT -> MoodTileVisuals(
-                        surface = lateNightSurface,
-                        badgeBg = colorScheme.secondary,
-                        badgeTint = colorScheme.onSecondary,
-                        icon = CadenceIcons.NightsStay,
-                        shape = ExpressiveScallopBadge
-                    )
-                    SmartMoodTag.ACOUSTIC -> MoodTileVisuals(
-                        surface = acousticSurface,
-                        badgeBg = colorScheme.tertiary,
-                        badgeTint = colorScheme.onTertiary,
-                        icon = CadenceIcons.Spa,
-                        shape = ExpressiveCloverBadge
-                    )
-                    SmartMoodTag.SOULFUL -> MoodTileVisuals(
-                        surface = soulfulSurface,
-                        badgeBg = colorScheme.primary,
-                        badgeTint = colorScheme.onPrimary,
-                        icon = Icons.Rounded.Favorite,
-                        shape = ExpressiveStarBadge
-                    )
-                    SmartMoodTag.UPBEAT -> MoodTileVisuals(
-                        surface = upbeatSurface,
-                        badgeBg = colorScheme.primaryContainer,
-                        badgeTint = colorScheme.onPrimaryContainer,
-                        icon = CadenceIcons.Bolt,
-                        shape = ExpressiveSquircleBadge
-                    )
-                    SmartMoodTag.LOSSLESS_HIFI -> MoodTileVisuals(
-                        surface = acousticSurface,
-                        badgeBg = colorScheme.tertiaryContainer,
-                        badgeTint = colorScheme.onTertiaryContainer,
-                        icon = CadenceIcons.HighQuality,
-                        shape = ExpressiveScallopBadge
-                    )
-                }
                 val onClick = remember(playlist.tracks, onPlayMoodPlaylist) {
                     { onPlayMoodPlaylist(playlist.tracks) }
                 }
 
-                DiscoverMoodTileCard(
+                MoodCollectionCard(
                     playlist = playlist,
-                    visuals = MoodTileVisuals(tileSurface, badgeBg, badgeTint, icon, badgeShape),
+                    artworkShape = artworkShape,
+                    colorScheme = colorScheme,
+                    testTag = "discover_mood_card_${playlist.mood.id}",
                     onClick = onClick
                 )
             }
@@ -833,16 +809,20 @@ internal fun DiscoverMadeForYouSection(
                     .weight(1f)
                     .testTag("discover_made_for_you_header")
             )
-            Surface(
-                shape = CircleShape,
-                color = colorScheme.primary,
-                contentColor = colorScheme.onPrimary,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(34.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(CircleShape)
                     .clickable(enabled = section.tracks.isNotEmpty(), role = Role.Button, onClick = onPlayAll)
                     .testTag("discover_play_all_${section.category.id}")
             ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.height(34.dp)
+                ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -853,12 +833,13 @@ internal fun DiscoverMadeForYouSection(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Text(
-                        text = stringResource(R.string.action_play_all),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                        Text(
+                            text = stringResource(R.string.action_play_all),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -988,59 +969,69 @@ internal fun DiscoverMadeForYouSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = tuneBtnBg,
-                            contentColor = if (tuneConfig.isCustomized) colorScheme.onPrimary else colorScheme.onSurface,
-                            border = if (tuneConfig.isCustomized) null else BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .height(34.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onTuneMix)
                                 .testTag("discover_tune_daily_mix_button")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Surface(
+                                shape = CircleShape,
+                                color = tuneBtnBg,
+                                contentColor = if (tuneConfig.isCustomized) colorScheme.onPrimary else colorScheme.onSurface,
+                                border = if (tuneConfig.isCustomized) null else BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                                modifier = Modifier.height(34.dp)
                             ) {
-                                Icon(
-                                    imageVector = CadenceIcons.Tune,
-                                    contentDescription = null,
-                                    tint = if (tuneConfig.isCustomized) colorScheme.onPrimary else colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (tuneConfig.isCustomized) {
-                                        formatTuneBadgeLabel(tuneConfig)
-                                    } else {
-                                        stringResource(R.string.discover_tune_mix)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = CadenceIcons.Tune,
+                                        contentDescription = null,
+                                        tint = if (tuneConfig.isCustomized) colorScheme.onPrimary else colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (tuneConfig.isCustomized) {
+                                            formatTuneBadgeLabel(tuneConfig)
+                                        } else {
+                                            stringResource(R.string.discover_tune_mix)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
                         if (tuneConfig.isCustomized) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colorScheme.surfaceContainerHigh,
-                                contentColor = colorScheme.onSurfaceVariant,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .clickable(role = Role.Button, onClick = onResetTune)
                                     .testTag("discover_reset_tune_${section.category.id}")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.discover_reset_tune),
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colorScheme.surfaceContainerHigh,
+                                    contentColor = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.discover_reset_tune),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1131,7 +1122,7 @@ private fun deriveSmartMixTitle(section: DiscoverSection): String {
     }
 }
 
-private fun deriveThreeMoodTags(
+internal fun deriveThreeMoodTags(
     tracks: List<Track>,
     fallbackMood: SmartMoodTag? = null
 ): String {
@@ -1145,7 +1136,7 @@ private fun deriveThreeMoodTags(
                 tags.add(shortTag.replaceFirstChar { it.titlecase(Locale.US) })
             }
         }
-    val avgBpm = tracks.map { it.bpm }.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 92.0
+    val avgBpm: Double? = tracks.map { it.bpm }.filter { it > 0 }.average().takeIf { !it.isNaN() }
     if (fallbackMood != null) {
         when (fallbackMood) {
             SmartMoodTag.LATE_NIGHT -> {
@@ -1176,6 +1167,11 @@ private fun deriveThreeMoodTags(
         }
     } else {
         when {
+            avgBpm == null -> {
+                tags.add("Curated")
+                tags.add("Mix")
+                tags.add("Vibes")
+            }
             avgBpm < 88.0 -> {
                 tags.add("Lo-fi")
                 tags.add("Chill")
@@ -1256,63 +1252,73 @@ internal fun DiscoverSmartMixEditorialSection(
                     .testTag("discover_smart_mix_header")
             )
 
-            Surface(
-                shape = CircleShape,
-                color = tuneChipBg,
-                contentColor = colorScheme.onSurface,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(34.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onTuneSmartMix)
                     .testTag("discover_tune_smart_mix_button")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = tuneChipBg,
+                    contentColor = colorScheme.onSurface,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(
-                        imageVector = CadenceIcons.Tune,
-                        contentDescription = stringResource(R.string.discover_tune_mix),
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = "Tune",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = CadenceIcons.Tune,
+                            contentDescription = stringResource(R.string.discover_tune_mix),
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.discover_tune_short),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = colorScheme.primary,
-                contentColor = colorScheme.onPrimary,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(34.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(CircleShape)
                     .clickable(enabled = section.tracks.isNotEmpty(), role = Role.Button, onClick = onPlayAll)
                     .testTag("discover_play_all_${section.category.id}")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.action_play_all),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_play_all),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -1385,22 +1391,27 @@ internal fun DiscoverSmartMixEditorialSection(
                             )
                         }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = playBtnBg,
-                            contentColor = colorScheme.primary,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onPlayItem)
                                 .testTag("discover_smart_mix_play_$index")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.action_play),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = playBtnBg,
+                                contentColor = colorScheme.primary,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(R.string.action_play),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1666,6 +1677,7 @@ private fun EditorialInsightBentoTile(
 @Composable
 internal fun ListeningInsightsDetailSheetContent(
     insights: ListeningInsights,
+    onSaveRecapImage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -1732,6 +1744,22 @@ internal fun ListeningInsightsDetailSheetContent(
                 InsightDetailRow(
                     "Lossless & Hi-Fi",
                     "${insights.hiFiTrackCount}/${insights.totalTrackCount} (${insights.hiFiPercentage}%)"
+                )
+            }
+        }
+
+        if (onSaveRecapImage != null) {
+            FilledTonalButton(
+                onClick = onSaveRecapImage,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("save_recap_image_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.recap_save_image),
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }

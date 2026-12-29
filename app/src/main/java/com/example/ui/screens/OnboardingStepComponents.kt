@@ -51,6 +51,9 @@ import com.example.data.StableList
 import com.example.data.ThemePreferences
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.opaqueOver
 import com.example.ui.theme.resolveCadenceColorScheme
@@ -249,9 +252,9 @@ private fun OnboardingPaletteCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = CadenceShapes.cardCompact,
         color = cardBg,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
+        border = BorderStroke(if (selected) CadenceBorders.accentWidth else CadenceBorders.width, borderColor),
         modifier = modifier.testTag("onboarding_palette_${palette.id}")
     ) {
         Column(
@@ -411,9 +414,9 @@ internal fun OnboardingLibrarySetupStep(
         // Audio Permission Card
         item(key = "step3_audio_permission", contentType = "audio_permission") {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = CadenceShapes.card,
                 color = cardColor,
-                border = BorderStroke(1.dp, borderColor),
+                border = BorderStroke(CadenceBorders.width, borderColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("onboarding_audio_permission_card")
@@ -430,7 +433,7 @@ internal fun OnboardingLibrarySetupStep(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CadenceShapes.thumbnail,
                             color = colorScheme.primaryContainer,
                             contentColor = colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(40.dp)
@@ -517,9 +520,9 @@ internal fun OnboardingLibrarySetupStep(
         if (showNotificationPermissionRow) {
             item(key = "step3_notification_permission", contentType = "notification_permission") {
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = CadenceShapes.card,
                     color = cardColor,
-                    border = BorderStroke(1.dp, borderColor),
+                    border = BorderStroke(CadenceBorders.width, borderColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("onboarding_notification_permission_row")
@@ -532,7 +535,7 @@ internal fun OnboardingLibrarySetupStep(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CadenceShapes.thumbnail,
                             color = colorScheme.secondaryContainer,
                             contentColor = colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(36.dp)
@@ -619,9 +622,9 @@ internal fun OnboardingLibrarySetupStep(
         // Folder Selection Card
         item(key = "step3_folder_selection", contentType = "folder_selection") {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = CadenceShapes.card,
                 color = cardColor,
-                border = BorderStroke(1.dp, borderColor),
+                border = BorderStroke(CadenceBorders.width, borderColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("onboarding_folder_selection_card")
@@ -638,7 +641,7 @@ internal fun OnboardingLibrarySetupStep(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CadenceShapes.thumbnail,
                             color = colorScheme.tertiaryContainer,
                             contentColor = colorScheme.onTertiaryContainer,
                             modifier = Modifier.size(40.dp)
@@ -763,7 +766,7 @@ private fun OnboardingFolderModeOption(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = CadenceShapes.row,
         color = optionBg,
         border = border,
         modifier = Modifier

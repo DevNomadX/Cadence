@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,6 +73,8 @@ import com.example.ui.components.SmartPlaylistSheetContent
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.DiscoverUiState
 import com.example.ui.player.SmartPlaylistUiState
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
@@ -101,6 +104,7 @@ fun DiscoverScreen(
     onResetTuneConfig: () -> Unit = {},
     onGenerateTunedSmartPlaylist: ((String?, Boolean, String?, Float) -> Unit)? = null,
     onOpenSearch: () -> Unit = {},
+    onSaveRecapImage: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -155,10 +159,10 @@ fun DiscoverScreen(
                 .widthIn(max = 720.dp)
                 .testTag("discover_list"),
             contentPadding = PaddingValues(
-                top = statusBarTop + 8.dp,
-                bottom = 180.dp + navBarBottom
+                top = statusBarTop + CadenceSpacing.xs,
+                bottom = CadenceSpacing.bottomContentClearance + navBarBottom
             ),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sectionGap)
         ) {
             item(key = "discover_header", contentType = "discover_header") {
                 DiscoverEditorialHeader(
@@ -213,47 +217,34 @@ fun DiscoverScreen(
                     }
                 }
 
-                // Section 2: Mood Playlists (132.dp expressive tonal mood tiles)
+                // Section 2: Unified Mood Collection Cards (moved from Home, eliminating duplicate mood shelves)
                 if (activeMoodPlaylists.isNotEmpty()) {
                     item(key = "discover_mood_playlists", contentType = "discover_mood_playlists") {
                         DiscoverMoodPlaylistsEditorialShelf(
                             playlists = activeMoodPlaylists,
+                            artworkShape = artworkShape,
                             onPlayMoodPlaylist = onPlaySection,
                             onSeeAllMoods = onOpenSmartMixTuner
                         )
                     }
                 }
 
-                // Section 3: Made for you (Featured Daily Mix card)
-                if (madeForYouSection != null) {
+                // Section 3: Merged flagship mix card (consolidates Daily Mix & Smart Mix into one section)
+                val primaryMixSection = madeForYouSection ?: smartMixSection
+                if (primaryMixSection != null) {
                     item(key = "section_made_for_you", contentType = "discover_hero_mix") {
                         DiscoverMadeForYouSection(
-                            section = madeForYouSection,
+                            section = primaryMixSection,
                             topArtist = uiState.insights.topArtist,
                             tuneConfig = uiState.tuneConfig,
                             artworkShape = artworkShape,
-                            onPlayAll = { onPlaySection(madeForYouSection.tracks) },
+                            onPlayAll = { onPlaySection(primaryMixSection.tracks) },
                             onTuneMix = onOpenSmartMixTuner,
                             onResetTune = onResetTuneConfig,
                             onSavePlaylist = {
-                                onSaveMixAsPlaylist(madeForYouSection.title, madeForYouSection.tracks.map { it.id })
+                                onSaveMixAsPlaylist(primaryMixSection.title, primaryMixSection.tracks.map { it.id })
                             },
                             onRefreshMix = onRefreshDiscover
-                        )
-                    }
-                }
-
-                // Section 4: Smart Mix (Wide compact mix cards with 3-tag mood line)
-                if (smartMixSection != null) {
-                    item(key = "section_smart_mix", contentType = "discover_smart_mix") {
-                        DiscoverSmartMixEditorialSection(
-                            section = smartMixSection,
-                            moodPlaylists = activeMoodPlaylists,
-                            routineMixes = activeRoutineMixes,
-                            artworkShape = artworkShape,
-                            onPlayAll = { onPlaySection(smartMixSection.tracks) },
-                            onPlayMixCard = onPlaySection,
-                            onTuneSmartMix = onOpenSmartMixTuner
                         )
                     }
                 }
@@ -312,10 +303,13 @@ fun DiscoverScreen(
         ModalBottomSheet(
             onDismissRequest = { showInsightsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
-            ListeningInsightsDetailSheetContent(insights = uiState.insights)
+            ListeningInsightsDetailSheetContent(
+                insights = uiState.insights,
+                onSaveRecapImage = onSaveRecapImage
+            )
         }
     }
 
@@ -330,8 +324,8 @@ fun DiscoverScreen(
         ModalBottomSheet(
             onDismissRequest = { showSmartMixSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop,
             contentWindowInsets = { androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0) }
         ) {
             SmartPlaylistSheetContent(
@@ -351,7 +345,7 @@ fun DiscoverScreen(
                     triggerTunedGeneration(
                         mood,
                         smartState.seedFromCurrent,
-                        null,
+                        smartState.energyFilter,
                         smartState.discoveryBalance
                     )
                 },
@@ -359,7 +353,7 @@ fun DiscoverScreen(
                     triggerTunedGeneration(
                         smartState.selectedMood,
                         smartState.seedFromCurrent,
-                        null,
+                        smartState.energyFilter,
                         balance
                     )
                 },
@@ -367,11 +361,19 @@ fun DiscoverScreen(
                     onResetTuneConfig()
                     triggerTunedGeneration(null, true, null, 0.5f)
                 },
+                onClearEnergy = {
+                    triggerTunedGeneration(
+                        smartState.selectedMood,
+                        smartState.seedFromCurrent,
+                        null,
+                        smartState.discoveryBalance
+                    )
+                },
                 onToggleSeedFromCurrent = { seed ->
                     triggerTunedGeneration(
                         smartState.selectedMood,
                         seed,
-                        null,
+                        smartState.energyFilter,
                         smartState.discoveryBalance
                     )
                 },
@@ -379,7 +381,7 @@ fun DiscoverScreen(
                     triggerTunedGeneration(
                         smartState.selectedMood,
                         smartState.seedFromCurrent,
-                        null,
+                        smartState.energyFilter,
                         smartState.discoveryBalance
                     )
                 },
@@ -464,32 +466,37 @@ private fun DiscoverSectionHeader(
                     )
                 }
 
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(34.dp)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(CircleShape)
                         .clickable(enabled = section.tracks.isNotEmpty(), onClick = onPlayAll)
                         .testTag("discover_play_all_${section.category.id}")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.height(34.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.action_play_all),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_play_all),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

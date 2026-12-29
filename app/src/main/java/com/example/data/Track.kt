@@ -105,7 +105,7 @@ data class Track(
     val album: String,
     val genre: String = "",
     val durationMs: Long,
-    val bpm: Int = 90,
+    val bpm: Int = 0,
     val genreTag: String = genre.ifBlank { "Audio" },
     @DrawableRes val artworkResId: Int? = null,
     val artworkPath: String? = null,

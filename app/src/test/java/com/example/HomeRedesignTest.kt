@@ -198,10 +198,10 @@ class HomeRedesignTest {
 
         val searchBounds = composeRule.onNodeWithTag("home_search_button").getUnclippedBoundsInRoot()
         val settingsBounds = composeRule.onNodeWithTag("settings_button").getUnclippedBoundsInRoot()
-        assertEquals(44f, searchBounds.width.value, 1.5f)
-        assertEquals(44f, searchBounds.height.value, 1.5f)
-        assertEquals(44f, settingsBounds.width.value, 1.5f)
-        assertEquals(44f, settingsBounds.height.value, 1.5f)
+        assertEquals(48f, searchBounds.width.value, 1.5f)
+        assertEquals(48f, searchBounds.height.value, 1.5f)
+        assertEquals(48f, settingsBounds.width.value, 1.5f)
+        assertEquals(48f, settingsBounds.height.value, 1.5f)
 
         // 2. Split-Row Editorial Hero Card: compact height (~160-190dp) so Daily Picks stays visible below
         val heroBounds = composeRule.onNodeWithTag("home_continue_card").getUnclippedBoundsInRoot()
@@ -355,10 +355,7 @@ class HomeRedesignTest {
     }
 
     @Test
-    fun `HomeScreen renders Made for Your Mood cards when populated and plays mood collection on click`() {
-        var playedMoodTracks: List<Track> = emptyList()
-        var playedShuffle: Boolean? = null
-
+    fun `HomeScreen omits Made for Your Mood shelf even when populated after moving moods to Discover`() {
         val nostalgicMood = MoodSmartPlaylist(
             mood = SmartMoodTag.LATE_NIGHT,
             title = SmartMoodTag.LATE_NIGHT.label,
@@ -386,10 +383,7 @@ class HomeRedesignTest {
                         onExpandNowPlaying = {},
                         onTogglePlayPause = {},
                         onSelectTrack = { _, _ -> },
-                        onPlayTracks = { list, shuffle ->
-                            playedMoodTracks = list
-                            playedShuffle = shuffle
-                        },
+                        onPlayTracks = { _, _ -> },
                         onToggleFavorite = {},
                         onOpenSettings = {},
                         onAddFolder = {},
@@ -400,16 +394,11 @@ class HomeRedesignTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_mood_row"))
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("home_mood_section_header").assertIsDisplayed().assertTextContains("Made for Your Mood")
-        composeRule.onNodeWithText("Nostalgic Nights", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Melodies that stay with you", useUnmergedTree = true).assertIsDisplayed()
-
-        composeRule.onNodeWithTag("home_mood_card_${SmartMoodTag.LATE_NIGHT.id}").performClick()
-        assertEquals(2, playedMoodTracks.size)
-        assertEquals(false, playedShuffle)
+        composeRule.onNodeWithTag("home_mood_section_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_mood_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_mood_card_${SmartMoodTag.LATE_NIGHT.id}").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_recent_row"))
+        composeRule.onNodeWithTag("home_recent_row").assertIsDisplayed()
     }
 
     @Test
@@ -629,9 +618,10 @@ class HomeRedesignTest {
         composeRule.onNodeWithTag("home_shortcut_recent_added").assertIsDisplayed()
         composeRule.onNodeWithTag("home_shortcut_shuffle_all").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_mood_row"))
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_recent_row"))
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("home_mood_card_${SmartMoodTag.SOULFUL.id}").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_recent_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_mood_card_${SmartMoodTag.SOULFUL.id}").assertDoesNotExist()
     }
 
     @Test
@@ -780,10 +770,10 @@ class HomeRedesignTest {
         }
         composeRule.waitForIdle()
 
-        val moodRowBounds = composeRule.onNodeWithTag("home_mood_row").getUnclippedBoundsInRoot()
+        val recentRowBounds = composeRule.onNodeWithTag("home_recent_row").getUnclippedBoundsInRoot()
         assertTrue(
-            "Final mood row bottom (${moodRowBounds.bottom.value}dp) must clear the 168.dp floating Mini-Player + nav dock on an 800.dp viewport (<= 640.dp)",
-            moodRowBounds.bottom.value <= 640f
+            "Final Recently Played row bottom (${recentRowBounds.bottom.value}dp) must clear the 168.dp floating Mini-Player + nav dock on an 800.dp viewport (<= 640.dp)",
+            recentRowBounds.bottom.value <= 640f
         )
     }
 

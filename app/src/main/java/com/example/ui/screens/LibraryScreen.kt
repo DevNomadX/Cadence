@@ -3,10 +3,13 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -105,6 +108,8 @@ import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.LibraryDrillDown
 import com.example.ui.player.LibraryUiState
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
@@ -119,11 +124,11 @@ import kotlinx.coroutines.flow.drop
 private val IdleScanStateFlow: StateFlow<ScanState> = MutableStateFlow(ScanState())
 
 // Cached shapes for zero-allocation scrolling on low-end GPUs
-private val TrackRowShape = RoundedCornerShape(20.dp)
-private val GroupRowShape = RoundedCornerShape(22.dp)
-private val EmptyCardShape = RoundedCornerShape(28.dp)
-private val ScanBannerShape = RoundedCornerShape(20.dp)
-private val ModalSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+private val TrackRowShape = CadenceShapes.cardCompact
+private val GroupRowShape = CadenceShapes.card
+private val EmptyCardShape = CadenceShapes.cardLarge
+private val ScanBannerShape = CadenceShapes.cardCompact
+private val ModalSheetShape = CadenceShapes.sheetTop
 private val CompactHiFiShape = RoundedCornerShape(5.dp)
 
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
@@ -155,6 +160,8 @@ fun LibraryScreen(
     onPlayPlaylist: (Long, Boolean) -> Unit,
     onRemoveTrack: (Track) -> Unit,
     onOpenSettings: () -> Unit = {},
+    onImportM3u: (() -> Unit)? = null,
+    onExportPlaylistM3u: ((PlaylistSummary) -> Unit)? = null,
     scanStateFlow: StateFlow<ScanState> = IdleScanStateFlow,
     searchFocusNonce: Int = 0,
     isActiveTab: Boolean = true,
@@ -168,6 +175,9 @@ fun LibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var pendingTrackForNewPlaylist by remember { mutableStateOf<String?>(null) }
     var playlistToRename by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkPlaylistPicker by remember { mutableStateOf(false) }
+    val isSelectionMode = selectedTrackIds.isNotEmpty()
 
     // Immediate local text state so typing renders at 60 FPS with zero ViewModel round-trip lag
     var rawSearchQuery by rememberSaveable { mutableStateOf(uiState.searchQuery) }
@@ -250,10 +260,13 @@ fun LibraryScreen(
         }
     }
 
-    BackHandler(enabled = isActiveTab && uiState.drillDown != null) {
+    BackHandler(enabled = isActiveTab && isSelectionMode) {
+        selectedTrackIds = emptySet()
+    }
+    BackHandler(enabled = isActiveTab && !isSelectionMode && uiState.drillDown != null) {
         onCloseDrillDown()
     }
-    BackHandler(enabled = isActiveTab && isSubView) {
+    BackHandler(enabled = isActiveTab && !isSelectionMode && isSubView) {
         onReturnToHub()
     }
 
@@ -387,6 +400,31 @@ fun LibraryScreen(
     val onOpenBentoCategory = remember(onCategoryChange) {
         { category: LibraryCategory -> onCategoryChange(category) }
     }
+    val activeSelectableTracks = remember(uiState.drillDown, uiState.drillDownTracks, filteredDisplayedTracks) {
+        if (uiState.drillDown != null) uiState.drillDownTracks else filteredDisplayedTracks
+    }
+    val selectedTracks = remember(selectedTrackIds, activeSelectableTracks, uiState.allTracks) {
+        val byId = (activeSelectableTracks + uiState.allTracks).associateBy { it.id }
+        selectedTrackIds.mapNotNull { byId[it] }
+    }
+    val onToggleSelectTrack = remember {
+        { track: Track -> selectedTrackIds = toggleTrackSelection(selectedTrackIds, track.id) }
+    }
+    val onLongPressTrack = remember {
+        { track: Track -> selectedTrackIds = selectedTrackIds + track.id }
+    }
+    val onClearSelection = remember { { selectedTrackIds = emptySet() } }
+    val allActiveSelected = activeSelectableTracks.isNotEmpty() &&
+        activeSelectableTracks.all { it.id in selectedTrackIds }
+    val onToggleSelectAll = remember(allActiveSelected, activeSelectableTracks) {
+        {
+            selectedTrackIds = if (allActiveSelected) {
+                emptySet()
+            } else {
+                activeSelectableTracks.mapTo(linkedSetOf()) { it.id }
+            }
+        }
+    }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -403,6 +441,31 @@ fun LibraryScreen(
         ) {
             // Pinned Header Region (always respects statusBarsPadding so scrolled items never overlap system clock/icons)
             when {
+                isSelectionMode -> {
+                    LibrarySelectionTopBar(
+                        selectedCount = selectedTrackIds.size,
+                        allSelected = allActiveSelected,
+                        onClearSelection = onClearSelection,
+                        onToggleSelectAll = onToggleSelectAll,
+                        onPlaySelected = {
+                            if (selectedTracks.isNotEmpty()) {
+                                onPlayTracks(selectedTracks, false)
+                            }
+                            selectedTrackIds = emptySet()
+                        },
+                        onQueueSelected = {
+                            selectedTracks.forEach(onAddToQueue)
+                            selectedTrackIds = emptySet()
+                        },
+                        onAddSelectedToPlaylist = {
+                            if (selectedTracks.isNotEmpty()) {
+                                showBulkPlaylistPicker = true
+                            }
+                        }
+                    )
+                    LibraryScrolledHeaderDivider(listState = listState)
+                }
+
                 uiState.drillDown != null -> {
                     val drill = uiState.drillDown
                     val drillTitle = when (drill) {
@@ -531,15 +594,20 @@ fun LibraryScreen(
                 }
             }
 
-            LazyColumn(
-                state = listState,
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+            ) {
+            val albumGridColumns = resolveAlbumGridColumns(maxWidth.value)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
                     .testTag("library_results_list"),
                 contentPadding = PaddingValues(
                     top = 6.dp,
-                    bottom = 180.dp + navBarBottom
+                    bottom = CadenceSpacing.bottomContentClearance + navBarBottom
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -585,22 +653,33 @@ fun LibraryScreen(
                                 contentType = { "track_row" }
                             ) { track ->
                                 val isCurrentTrack = track.id == currentTrackId
-                                LibraryTrackRow(
+                                val isTrackSelected = track.id in selectedTrackIds
+                                SwipeableLibraryTrackContainer(
                                     track = track,
-                                    artworkShape = artworkShape,
-                                    isCurrent = isCurrentTrack,
-                                    isPlaying = isPlaying,
-                                    activeColor = activeRowColor,
-                                    idleColor = idleRowColor,
-                                    activeBorder = activeRowBorder,
-                                    idleBorder = idleRowBorder,
-                                    hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
-                                    hiFiBadgeTextColor = hiFiBadgeTextColor,
-                                    hiFiLabel = compactHiFiLabel,
-                                    onTrackClick = onSelectDrillTrack,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onMoreClick = onOpenTrackMenu
-                                )
+                                    enabled = !isSelectionMode,
+                                    onPlayNext = onPlayNext,
+                                    onAddToQueue = onAddToQueue
+                                ) {
+                                    LibraryTrackRow(
+                                        track = track,
+                                        artworkShape = artworkShape,
+                                        isCurrent = isCurrentTrack,
+                                        isPlaying = isPlaying,
+                                        activeColor = activeRowColor,
+                                        idleColor = idleRowColor,
+                                        activeBorder = activeRowBorder,
+                                        idleBorder = idleRowBorder,
+                                        hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
+                                        hiFiBadgeTextColor = hiFiBadgeTextColor,
+                                        hiFiLabel = compactHiFiLabel,
+                                        onTrackClick = if (isSelectionMode) onToggleSelectTrack else onSelectDrillTrack,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onMoreClick = onOpenTrackMenu,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = isTrackSelected,
+                                        onLongClick = onLongPressTrack
+                                    )
+                                }
                             }
                         } else {
                             item(key = "drill_empty", contentType = "empty_card") {
@@ -676,22 +755,33 @@ fun LibraryScreen(
                                 contentType = { "track_row" }
                             ) { track ->
                                 val isCurrentTrack = track.id == currentTrackId
-                                LibraryTrackRow(
+                                val isTrackSelected = track.id in selectedTrackIds
+                                SwipeableLibraryTrackContainer(
                                     track = track,
-                                    artworkShape = artworkShape,
-                                    isCurrent = isCurrentTrack,
-                                    isPlaying = isPlaying,
-                                    activeColor = activeRowColor,
-                                    idleColor = idleRowColor,
-                                    activeBorder = activeRowBorder,
-                                    idleBorder = idleRowBorder,
-                                    hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
-                                    hiFiBadgeTextColor = hiFiBadgeTextColor,
-                                    hiFiLabel = compactHiFiLabel,
-                                    onTrackClick = onSelectDisplayedTrack,
-                                    onToggleFavorite = onToggleFavorite,
-                                    onMoreClick = onOpenTrackMenu
-                                )
+                                    enabled = !isSelectionMode,
+                                    onPlayNext = onPlayNext,
+                                    onAddToQueue = onAddToQueue
+                                ) {
+                                    LibraryTrackRow(
+                                        track = track,
+                                        artworkShape = artworkShape,
+                                        isCurrent = isCurrentTrack,
+                                        isPlaying = isPlaying,
+                                        activeColor = activeRowColor,
+                                        idleColor = idleRowColor,
+                                        activeBorder = activeRowBorder,
+                                        idleBorder = idleRowBorder,
+                                        hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
+                                        hiFiBadgeTextColor = hiFiBadgeTextColor,
+                                        hiFiLabel = compactHiFiLabel,
+                                        onTrackClick = if (isSelectionMode) onToggleSelectTrack else onSelectDisplayedTrack,
+                                        onToggleFavorite = onToggleFavorite,
+                                        onMoreClick = onOpenTrackMenu,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = isTrackSelected,
+                                        onLongClick = onLongPressTrack
+                                    )
+                                }
                             }
                         } else if (uiState.isInitialLibraryLoaded) {
                             item(key = "empty_main_tracks", contentType = "empty_card") {
@@ -771,22 +861,33 @@ fun LibraryScreen(
                                     contentType = { "track_row" }
                                 ) { track ->
                                     val isCurrentTrack = track.id == currentTrackId
-                                    LibraryTrackRow(
+                                    val isTrackSelected = track.id in selectedTrackIds
+                                    SwipeableLibraryTrackContainer(
                                         track = track,
-                                        artworkShape = artworkShape,
-                                        isCurrent = isCurrentTrack,
-                                        isPlaying = isPlaying,
-                                        activeColor = activeRowColor,
-                                        idleColor = idleRowColor,
-                                        activeBorder = activeRowBorder,
-                                        idleBorder = idleRowBorder,
-                                        hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
-                                        hiFiBadgeTextColor = hiFiBadgeTextColor,
-                                        hiFiLabel = compactHiFiLabel,
-                                        onTrackClick = onSelectDisplayedTrack,
-                                        onToggleFavorite = onToggleFavorite,
-                                        onMoreClick = onOpenTrackMenu
-                                    )
+                                        enabled = !isSelectionMode,
+                                        onPlayNext = onPlayNext,
+                                        onAddToQueue = onAddToQueue
+                                    ) {
+                                        LibraryTrackRow(
+                                            track = track,
+                                            artworkShape = artworkShape,
+                                            isCurrent = isCurrentTrack,
+                                            isPlaying = isPlaying,
+                                            activeColor = activeRowColor,
+                                            idleColor = idleRowColor,
+                                            activeBorder = activeRowBorder,
+                                            idleBorder = idleRowBorder,
+                                            hiFiBadgeColor = if (isCurrentTrack) activeHiFiBadgeColor else idleHiFiBadgeColor,
+                                            hiFiBadgeTextColor = hiFiBadgeTextColor,
+                                            hiFiLabel = compactHiFiLabel,
+                                            onTrackClick = if (isSelectionMode) onToggleSelectTrack else onSelectDisplayedTrack,
+                                            onToggleFavorite = onToggleFavorite,
+                                            onMoreClick = onOpenTrackMenu,
+                                            isSelectionMode = isSelectionMode,
+                                            isSelected = isTrackSelected,
+                                            onLongClick = onLongPressTrack
+                                        )
+                                    }
                                 }
                             } else if (uiState.isInitialLibraryLoaded) {
                                 item(key = "empty_subview_tracks", contentType = "empty_card") {
@@ -813,18 +914,44 @@ fun LibraryScreen(
 
                         LibraryCategory.PLAYLISTS -> {
                             item(key = "create_playlist_bar", contentType = "create_playlist_bar") {
-                                FilledTonalButton(
-                                    onClick = onOpenCreatePlaylist,
-                                    shape = RoundedCornerShape(22.dp),
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .height(50.dp)
-                                        .testTag("create_playlist_button")
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.action_create_playlist), style = MaterialTheme.typography.titleSmall)
+                                    FilledTonalButton(
+                                        onClick = onOpenCreatePlaylist,
+                                        shape = RoundedCornerShape(22.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp)
+                                            .testTag("create_playlist_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            stringResource(R.string.action_create_playlist),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (onImportM3u != null) {
+                                        FilledTonalButton(
+                                            onClick = onImportM3u,
+                                            shape = RoundedCornerShape(22.dp),
+                                            modifier = Modifier
+                                                .height(50.dp)
+                                                .testTag("import_m3u_button")
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.m3u_import_button),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -860,7 +987,8 @@ fun LibraryScreen(
                                         onOpenDrillDown = onOpenDrillDown,
                                         onPlayPlaylist = onPlayPlaylist,
                                         onRenameClick = onRenamePlaylistClick,
-                                        onDeletePlaylist = onDeletePlaylist
+                                        onDeletePlaylist = onDeletePlaylist,
+                                        onExportM3u = onExportPlaylistM3u
                                     )
                                 }
                             }
@@ -886,20 +1014,21 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
+                                val albumRows = filteredAlbums.chunked(albumGridColumns)
                                 items(
-                                    items = filteredAlbums,
-                                    key = { "album_${it.key}" },
-                                    contentType = { "group_row" }
-                                ) { group ->
-                                    val onClick = remember(group.key, onOpenDrillDown) {
-                                        { onOpenDrillDown(LibraryDrillDown.Album(group.key)) }
-                                    }
-                                    GroupCollectionRow(
-                                        group = group,
+                                    items = albumRows,
+                                    key = { row -> "album_row_${row.first().key}_${albumGridColumns}" },
+                                    contentType = { "album_grid_row" }
+                                ) { row ->
+                                    LibraryAlbumGridRow(
+                                        albumsInRow = row,
+                                        columns = albumGridColumns,
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
-                                        onClick = onClick
+                                        onOpenAlbum = { group ->
+                                            onOpenDrillDown(LibraryDrillDown.Album(group.key))
+                                        }
                                     )
                                 }
                             }
@@ -1106,13 +1235,14 @@ fun LibraryScreen(
                     }
                 }
             }
+            }
         }
     }
 
     if (showImportSheet) {
         ModalBottomSheet(
             onDismissRequest = { showImportSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
             shape = ModalSheetShape
         ) {
             ImportSourcesSheetContent(
@@ -1140,7 +1270,7 @@ fun LibraryScreen(
     activeTrackForMenu?.let { track ->
         ModalBottomSheet(
             onDismissRequest = { activeTrackForMenu = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
             shape = ModalSheetShape
         ) {
             TrackActionsSheetContent(
@@ -1179,7 +1309,7 @@ fun LibraryScreen(
     trackForPlaylistPicker?.let { track ->
         ModalBottomSheet(
             onDismissRequest = { trackForPlaylistPicker = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
             shape = ModalSheetShape
         ) {
             AddToPlaylistSheetContent(
@@ -1231,6 +1361,29 @@ fun LibraryScreen(
             track = track,
             onDismiss = { trackForDetails = null }
         )
+    }
+
+    if (showBulkPlaylistPicker) {
+        ModalBottomSheet(
+            onDismissRequest = { showBulkPlaylistPicker = false },
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
+            shape = ModalSheetShape
+        ) {
+            AddToPlaylistSheetContent(
+                playlists = uiState.playlists,
+                onSelectPlaylist = { plId ->
+                    selectedTracks.forEach { track -> onAddTrackToPlaylist(plId, track) }
+                    showBulkPlaylistPicker = false
+                    selectedTrackIds = emptySet()
+                },
+                onCreateNewPlaylist = {
+                    val firstId = selectedTracks.firstOrNull()?.id
+                    pendingTrackForNewPlaylist = firstId
+                    showBulkPlaylistPicker = false
+                    showCreatePlaylistDialog = true
+                }
+            )
+        }
     }
 }
 
@@ -1385,6 +1538,7 @@ private fun IsolatedScanProgressBanner(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryTrackRow(
     track: Track,
@@ -1400,41 +1554,66 @@ private fun LibraryTrackRow(
     hiFiLabel: String,
     onTrackClick: (Track) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onMoreClick: (Track) -> Unit
+    onMoreClick: (Track) -> Unit,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: ((Track) -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val clickAction = remember(track, onTrackClick) { { onTrackClick(track) } }
+    val longClickAction = remember(track, onLongClick) { onLongClick?.let { cb -> { cb(track) } } }
     val favAction = remember(track.id, onToggleFavorite) { { onToggleFavorite(track.id) } }
     val moreAction = remember(track, onMoreClick) { { onMoreClick(track) } }
 
     Surface(
-        onClick = clickAction,
         shape = TrackRowShape,
-        color = if (isCurrent) activeColor else idleColor,
-        border = if (isCurrent) activeBorder else idleBorder,
+        color = when {
+            isSelected -> colorScheme.primaryContainer.copy(alpha = 0.72f)
+            isCurrent -> activeColor
+            else -> idleColor
+        },
+        border = when {
+            isSelected -> BorderStroke(1.5.dp, colorScheme.primary)
+            isCurrent -> activeBorder
+            else -> idleBorder
+        },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
+            .clip(TrackRowShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = clickAction,
+                onLongClick = longClickAction
+            )
             .testTag("track_row_${track.id}")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 8.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ExpressiveArtworkFrame(
-                track = track,
-                artworkShape = artworkShape,
-                isPlaying = isCurrent && isPlaying,
-                animateScale = false,
-                decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                shapeOverride = null,
-                showHairlineBorder = true,
-                modifier = Modifier.size(48.dp)
-            )
+            Box(modifier = Modifier.size(48.dp)) {
+                ExpressiveArtworkFrame(
+                    track = track,
+                    artworkShape = artworkShape,
+                    isPlaying = isCurrent && isPlaying,
+                    animateScale = false,
+                    decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
+                    shapeOverride = null,
+                    showHairlineBorder = true,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (isSelectionMode) {
+                    TrackSelectionCheckBadge(
+                        isSelected = isSelected,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -1529,8 +1708,6 @@ private fun LibraryTrackRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
@@ -1538,7 +1715,7 @@ private fun LibraryTrackRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(width = 36.dp, height = 48.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = favAction)
                         .testTag("track_favorite_${track.id}")
@@ -1558,7 +1735,7 @@ private fun LibraryTrackRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(width = 34.dp, height = 48.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = moreAction)
                         .testTag("track_more_${track.id}")
@@ -1839,7 +2016,8 @@ private fun PlaylistRowCard(
     onOpenDrillDown: (LibraryDrillDown) -> Unit,
     onPlayPlaylist: (Long, Boolean) -> Unit,
     onRenameClick: (PlaylistSummary) -> Unit,
-    onDeletePlaylist: (Long) -> Unit
+    onDeletePlaylist: (Long) -> Unit,
+    onExportM3u: ((PlaylistSummary) -> Unit)? = null
 ) {
     val openClick = remember(playlist.id, playlist.name, onOpenDrillDown) {
         { onOpenDrillDown(LibraryDrillDown.Playlist(playlist.id, playlist.name)) }
@@ -1847,6 +2025,7 @@ private fun PlaylistRowCard(
     val playClick = remember(playlist.id, onPlayPlaylist) { { onPlayPlaylist(playlist.id, false) } }
     val renameClick = remember(playlist, onRenameClick) { { onRenameClick(playlist) } }
     val deleteClick = remember(playlist.id, onDeletePlaylist) { { onDeletePlaylist(playlist.id) } }
+    val exportClick: () -> Unit = remember(playlist, onExportM3u) { { onExportM3u?.invoke(playlist) } }
 
     Surface(
         onClick = openClick,
@@ -1930,6 +2109,21 @@ private fun PlaylistRowCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(19.dp)
                     )
+                }
+                if (onExportM3u != null) {
+                    IconButton(
+                        onClick = exportClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("export_m3u_button_${playlist.id}")
+                    ) {
+                        Icon(
+                            imageVector = CadenceIcons.PlaylistPlay,
+                            contentDescription = stringResource(R.string.m3u_export_cd),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 IconButton(onClick = deleteClick, modifier = Modifier.size(48.dp)) {
                     Icon(

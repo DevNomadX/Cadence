@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,12 +98,15 @@ import com.example.ui.components.MorphingPlayPauseButton
 import com.example.ui.components.audioOutputIconFor
 import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.QueueSheetContent
+import com.example.ui.components.SwipeableHeroArtwork
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.WavyExpressiveSlider
+import com.example.ui.components.rememberBlurredSheetContainerColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.NowPlayingUiState
 import com.example.ui.player.SleepTimerState
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
@@ -152,6 +156,7 @@ fun NowPlayingScreen(
     onLyricsVisibilityChanged: (Boolean) -> Unit = {},
     onQueryLivePositionMs: (() -> Long)? = null,
     dismissDragModifier: Modifier = Modifier,
+    sharedArtworkModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -231,16 +236,18 @@ fun NowPlayingScreen(
                             .then(dismissDragModifier),
                         contentAlignment = Alignment.Center
                     ) {
-                        ExpressiveArtworkFrame(
+                        SwipeableHeroArtwork(
                             track = currentTrack,
                             artworkShape = themePrefs.artworkShape,
                             isPlaying = uiState.isPlaying,
                             decodeSizePx = heroDecodeSizePx,
+                            onNext = onNext,
+                            onPrevious = onPrevious,
+                            sharedElementModifier = sharedArtworkModifier,
                             modifier = Modifier
-                                .widthIn(max = 320.dp)
-                                .fillMaxWidth(0.86f)
+                                .widthIn(max = 336.dp)
+                                .fillMaxWidth(0.88f)
                                 .aspectRatio(1f)
-                                .testTag("hero_album_artwork")
                         )
                     }
 
@@ -322,15 +329,17 @@ fun NowPlayingScreen(
                         .then(dismissDragModifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    ExpressiveArtworkFrame(
+                    SwipeableHeroArtwork(
                         track = currentTrack,
                         artworkShape = themePrefs.artworkShape,
                         isPlaying = uiState.isPlaying,
                         decodeSizePx = heroDecodeSizePx,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        sharedElementModifier = sharedArtworkModifier,
                         modifier = Modifier
-                            .size(176.dp)
+                            .size(184.dp)
                             .aspectRatio(1f)
-                            .testTag("hero_album_artwork")
                     )
                 }
 
@@ -397,16 +406,18 @@ fun NowPlayingScreen(
                         .then(dismissDragModifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    val artworkSize = minOf(maxWidth, maxHeight, 260.dp).coerceAtLeast(0.dp)
-                    ExpressiveArtworkFrame(
+                    val artworkSize = minOf(maxWidth, maxHeight, 316.dp).coerceAtLeast(0.dp)
+                    SwipeableHeroArtwork(
                         track = currentTrack,
                         artworkShape = themePrefs.artworkShape,
                         isPlaying = uiState.isPlaying,
                         decodeSizePx = heroDecodeSizePx,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                        sharedElementModifier = sharedArtworkModifier,
                         modifier = Modifier
                             .size(artworkSize)
                             .aspectRatio(1f)
-                            .testTag("hero_album_artwork")
                     )
                 }
 
@@ -457,8 +468,8 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             QueueSheetContent(
                 queueTracks = uiState.queueTracks,
@@ -484,8 +495,8 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { showAudioOutputSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             AudioOutputSheetContent(
                 outputState = audioOutputState,
@@ -509,8 +520,8 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
             sheetState = lyricsSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             LyricsSheetContent(
                 track = currentTrack,
@@ -530,8 +541,8 @@ fun NowPlayingScreen(
         val timerState by sleepTimerFlow.collectAsStateWithLifecycle()
         ModalBottomSheet(
             onDismissRequest = { showTimerSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             SleepTimerSheetContent(
                 selected = timerState.option,
@@ -546,8 +557,8 @@ fun NowPlayingScreen(
     if (showTrackActions && currentTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { showTrackActions = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             TrackActionsSheetContent(
                 track = currentTrack,
@@ -577,8 +588,8 @@ fun NowPlayingScreen(
     if (showPlaylistPicker && currentTrack != null) {
         ModalBottomSheet(
             onDismissRequest = { showPlaylistPicker = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+            containerColor = rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
         ) {
             AddToPlaylistSheetContent(
                 playlists = playlists,
@@ -887,13 +898,8 @@ private fun GlassHeaderCircleButton(
 ) {
     Box(
         modifier = modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f), CircleShape)
-            .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                CircleShape
-            )
             .clickable(
                 role = Role.Button,
                 onClickLabel = contentDescription,
@@ -902,12 +908,23 @@ private fun GlassHeaderCircleButton(
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f), CircleShape)
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -1193,7 +1210,7 @@ private fun ExpressiveTransportCluster(
             onClick = onToggleShuffle,
             shape = CircleShape,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .testTag("shuffle_button"),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = if (uiState.shuffleEnabled) {
@@ -1274,7 +1291,7 @@ private fun ExpressiveTransportCluster(
             onClick = onCycleRepeat,
             shape = CircleShape,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .testTag("repeat_button"),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = if (repeatActive) {
@@ -1317,8 +1334,8 @@ private fun UtilityPillStrip(
 ) {
     val sleepTimer by sleepTimerFlow.collectAsStateWithLifecycle()
     val timerLabel = when {
-        sleepTimer.option == SleepTimerOption.OFF -> "Timer"
-        sleepTimer.option == SleepTimerOption.END_OF_TRACK -> "Track end"
+        sleepTimer.option == SleepTimerOption.OFF -> stringResource(R.string.now_playing_timer)
+        sleepTimer.option == SleepTimerOption.END_OF_TRACK -> stringResource(R.string.now_playing_timer_track_end)
         sleepTimer.remainingMs != null -> formatDuration(sleepTimer.remainingMs!!)
         else -> sleepTimer.option.label
     }
@@ -1349,7 +1366,11 @@ private fun UtilityPillStrip(
 
         ExpressiveMiniActionPill(
             icon = CadenceIcons.AutoAwesome,
-            label = if (moodMatches) "Synced" else "Match Mood",
+            label = if (moodMatches) {
+                stringResource(R.string.now_playing_mood_synced)
+            } else {
+                stringResource(R.string.now_playing_match_mood)
+            },
             active = moodMatches,
             onClick = onMatchMood,
             testTag = "match_mood_pill"
@@ -1369,41 +1390,46 @@ private fun ExpressiveMiniActionPill(
         MaterialTheme.colorScheme.background,
         0.88f
     )
-    Surface(
-        shape = CircleShape,
-        color = if (active) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            idlePillColor
-        },
-        contentColor = if (active) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+    Box(
         modifier = Modifier
-            .height(40.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            shape = CircleShape,
+            color = if (active) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                idlePillColor
+            },
+            contentColor = if (active) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.height(40.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

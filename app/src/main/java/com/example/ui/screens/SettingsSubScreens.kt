@@ -97,6 +97,8 @@ internal fun AppearanceThemeSubScreen(
     onSelectPalette: (ExpressivePalette) -> Unit,
     onSelectAppearance: (AppearanceMode) -> Unit,
     onSelectArtworkShape: (ExpressiveArtworkShape) -> Unit,
+    onToggleArtworkColors: (Boolean) -> Unit = {},
+    onToggleBlurEffects: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
@@ -260,8 +262,153 @@ internal fun AppearanceThemeSubScreen(
                         }
                     }
                 }
+
+                item(key = "optional_visuals", contentType = "visual_toggles") {
+                    val isAndroid12Plus = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    val blurBadgeText = when {
+                        themePrefs.performanceModeEnabled -> stringResource(R.string.themes_badge_perf_off)
+                        !isAndroid12Plus -> stringResource(R.string.themes_badge_tint_fallback)
+                        else -> null
+                    }
+                    val blurDescription = if (themePrefs.performanceModeEnabled) {
+                        stringResource(R.string.themes_blur_effects_desc_perf_off)
+                    } else {
+                        stringResource(R.string.themes_blur_effects_desc)
+                    }
+                    Column(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SubScreenSectionLabel(stringResource(R.string.themes_section_visual_effects))
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                AppearanceVisualToggleRow(
+                                    icon = CadenceIcons.Palette,
+                                    title = stringResource(R.string.themes_artwork_colors_title),
+                                    description = stringResource(R.string.themes_artwork_colors_desc),
+                                    checked = themePrefs.artworkColorsEnabled,
+                                    enabled = true,
+                                    badgeText = null,
+                                    onCheckedChange = onToggleArtworkColors,
+                                    testTag = "toggle_artwork_colors"
+                                )
+                                Surface(
+                                    color = colorScheme.outlineVariant.opaqueOver(colorScheme.surfaceContainerLow, 0.48f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                        .height(1.dp)
+                                ) {}
+                                AppearanceVisualToggleRow(
+                                    icon = CadenceIcons.AutoAwesome,
+                                    title = stringResource(R.string.themes_blur_effects_title),
+                                    description = blurDescription,
+                                    checked = themePrefs.effectiveBlurEffects,
+                                    enabled = !themePrefs.performanceModeEnabled,
+                                    badgeText = blurBadgeText,
+                                    onCheckedChange = onToggleBlurEffects,
+                                    testTag = "toggle_blur_effects"
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AppearanceVisualToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    description: String,
+    checked: Boolean,
+    enabled: Boolean,
+    badgeText: String?,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (enabled) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainerHighest,
+            contentColor = if (enabled) colorScheme.primary else colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (enabled) colorScheme.onSurface else colorScheme.onSurface.copy(alpha = 0.55f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.secondaryContainer,
+                        contentColor = colorScheme.onSecondaryContainer
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (enabled) colorScheme.onSurfaceVariant else colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        androidx.compose.material3.Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
 
@@ -278,7 +425,7 @@ internal fun CrossfadePickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("crossfade_sheet")
     ) {
@@ -418,7 +565,7 @@ internal fun AudioFocusPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("audio_focus_sheet")
     ) {
@@ -477,7 +624,7 @@ internal fun ScannedFoldersManagerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = colorScheme.surfaceContainerLow,
+        containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("folders_manager_sheet")
     ) {
@@ -762,7 +909,7 @@ private fun ExpressiveLivePreviewCard(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "ACTIVE STYLE",
+                        text = stringResource(R.string.themes_active_style),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )

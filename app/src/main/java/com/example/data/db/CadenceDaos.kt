@@ -97,6 +97,7 @@ interface TrackDao {
             bitrateKbps = :bitrateKbps,
             sampleRateHz = :sampleRateHz,
             bitDepth = :bitDepth,
+            bpm = CASE WHEN :bpm > 0 THEN :bpm ELSE bpm END,
             artworkPath = COALESCE(:artworkPath, artworkPath),
             artworkColorArgb = :artworkColorArgb,
             moodTags = :moodTags,
@@ -113,7 +114,8 @@ interface TrackDao {
         artworkPath: String?,
         artworkColorArgb: Int,
         moodTags: String,
-        affinityScore: Float
+        affinityScore: Float,
+        bpm: Int = 0
     )
 
     @Query(

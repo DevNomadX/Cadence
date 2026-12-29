@@ -136,7 +136,8 @@ fun SmartPlaylistSheetContent(
     selectedEnergy: String? = null,
     discoveryBalance: Float = 0.5f,
     onChangeDiscoveryBalance: (Float) -> Unit = {},
-    onResetTune: () -> Unit = {}
+    onResetTune: () -> Unit = {},
+    onClearEnergy: () -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val sheetBg = colorScheme.surfaceContainerLow
@@ -158,7 +159,14 @@ fun SmartPlaylistSheetContent(
         colorScheme.surfaceContainer.opaqueOver(sheetBg, 0.88f)
     }
 
-    val isTuned = selectedMood != null || selectedEnergy != null || abs(discoveryBalance - 0.5f) >= 0.05f
+    val normalizedEnergy = remember(selectedEnergy) {
+        selectedEnergy?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+    }
+    val energyBadgeSurface = remember(colorScheme.tertiaryContainer, sheetBg) {
+        colorScheme.tertiaryContainer.opaqueOver(sheetBg, 0.96f)
+    }
+
+    val isTuned = selectedMood != null || normalizedEnergy != null || abs(discoveryBalance - 0.5f) >= 0.05f
     val balanceSummary = when {
         discoveryBalance <= 0.32f -> "Familiar"
         discoveryBalance >= 0.68f -> "Fresh"
@@ -293,6 +301,18 @@ fun SmartPlaylistSheetContent(
                             modifier = Modifier.testTag("smart_mood_${opt.id ?: "auto"}")
                         )
                     }
+                }
+            }
+
+            // Inherited Energy Filter Badge (read-only indicator with clear button; sheet stays Mood-only)
+            if (normalizedEnergy != null) {
+                item(key = "smart_inherited_energy_badge", contentType = "smart_inherited_energy_badge") {
+                    InheritedEnergyBadge(
+                        energyLevel = normalizedEnergy,
+                        surfaceColor = energyBadgeSurface,
+                        onClear = onClearEnergy,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
                 }
             }
 
@@ -547,6 +567,70 @@ fun SmartPlaylistSheetContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InheritedEnergyBadge(
+    energyLevel: String,
+    surfaceColor: Color,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val label = when (energyLevel) {
+        "low" -> stringResource(R.string.smart_mix_energy_low)
+        "medium" -> stringResource(R.string.smart_mix_energy_medium)
+        "high" -> stringResource(R.string.smart_mix_energy_high)
+        else -> stringResource(
+            R.string.smart_mix_energy_generic,
+            energyLevel.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        )
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = surfaceColor,
+        border = BorderStroke(1.dp, colorScheme.tertiary.copy(alpha = 0.24f)),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("smart_inherited_energy_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = CadenceIcons.Bolt,
+                contentDescription = null,
+                tint = colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("smart_inherited_energy_label")
+            )
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("smart_clear_energy_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.smart_mix_clear_energy),
+                    tint = colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

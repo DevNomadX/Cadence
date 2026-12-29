@@ -411,4 +411,116 @@ class DailyPicksAndRoutineMixTest {
         assertEquals(activeMix.tuneConfig.selectedMood, tunedMood)
         assertEquals(activeMix.tuneConfig.energyFilter, tunedEnergy)
     }
+
+    @Test
+    fun `Tune Mix preserves inherited energy filter across actions and clears via badge`() {
+        val library = sampleRichLibrary()
+        val dummySection = DiscoverSection(
+            category = DiscoverCategory.MADE_FOR_YOU,
+            title = "Made for you",
+            subtitle = "Daily local mix",
+            badgeText = "Daily Mix",
+            tracks = library.take(4).toStableList()
+        )
+        val smartFlow = MutableStateFlow(
+            SmartPlaylistUiState(
+                selectedMood = "calm",
+                energyFilter = "low",
+                discoveryBalance = 0.5f,
+                seedFromCurrent = true
+            )
+        )
+        var resetCalled = false
+
+        composeRule.setContent {
+            CadenceTheme(palette = ExpressivePalette.MATCHA, appearanceMode = AppearanceMode.DARK) {
+                Box(modifier = Modifier.width(360.dp).height(800.dp)) {
+                    DiscoverScreen(
+                        uiState = DiscoverUiState(
+                            allTracks = library.toStableList(),
+                            sections = listOf(dummySection).toStableList(),
+                            tuneConfig = DiscoverTuneConfig(
+                                selectedMood = "calm",
+                                energyFilter = "low",
+                                discoveryBalance = 0.5f
+                            ),
+                            isInitialLibraryLoaded = true
+                        ),
+                        currentTrackId = library.first().id,
+                        isPlaying = false,
+                        artworkShape = ExpressiveArtworkShape.SCALLOP,
+                        onSelectTrackFromSection = { _, _ -> },
+                        onPlaySection = {},
+                        onRefreshDiscover = {},
+                        onOpenSettings = {},
+                        onAddFolder = {},
+                        onImportFiles = {},
+                        onSaveMixAsPlaylist = { _, _ -> },
+                        smartPlaylistFlow = smartFlow,
+                        onResetTuneConfig = { resetCalled = true },
+                        onGenerateTunedSmartPlaylist = { mood, seed, energy, balance ->
+                            smartFlow.value = smartFlow.value.copy(
+                                selectedMood = mood,
+                                seedFromCurrent = seed,
+                                energyFilter = energy,
+                                discoveryBalance = balance
+                            )
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Tune Mix sheet from Daily Mix button
+        composeRule.onNodeWithTag("discover_tune_daily_mix_button").performClick()
+        composeRule.waitForIdle()
+
+        // Inherited energy badge is visible with clear action and >= 48dp touch target
+        composeRule.onNodeWithTag("smart_inherited_energy_badge").assertIsDisplayed()
+        val clearBounds = composeRule.onNodeWithTag("smart_clear_energy_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Clear energy button height must be >= 48.dp", clearBounds.height.value >= 47.5f)
+        assertTrue("Clear energy button width must be >= 48.dp", clearBounds.width.value >= 47.5f)
+
+        // Selecting a different mood preserves inherited energy
+        composeRule.onNodeWithTag("smart_mood_row").performScrollToNode(hasTestTag("smart_mood_upbeat"))
+        composeRule.onNodeWithTag("smart_mood_upbeat").performClick()
+        composeRule.waitForIdle()
+        assertEquals("low", smartFlow.value.energyFilter)
+        assertEquals("upbeat", smartFlow.value.selectedMood)
+
+        // Refresh preserves inherited energy
+        composeRule.onNodeWithTag("smart_mix_regenerate_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("low", smartFlow.value.energyFilter)
+
+        // Enabling then clearing seed track preserves inherited energy
+        composeRule.onNodeWithTag("smart_seed_toggle").performClick()
+        composeRule.waitForIdle()
+        assertEquals("low", smartFlow.value.energyFilter)
+        assertEquals(true, smartFlow.value.seedFromCurrent)
+        composeRule.onNodeWithTag("smart_seed_clear_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals("low", smartFlow.value.energyFilter)
+        assertEquals(false, smartFlow.value.seedFromCurrent)
+
+        // Clearing inherited energy badge removes only energyFilter
+        composeRule.onNodeWithTag("smart_clear_energy_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, smartFlow.value.energyFilter)
+        assertEquals("upbeat", smartFlow.value.selectedMood)
+        assertEquals(false, smartFlow.value.seedFromCurrent)
+        composeRule.onNodeWithTag("smart_inherited_energy_badge").assertDoesNotExist()
+
+        // Reset clears mood, energy, balance, and restores seedFromCurrent
+        smartFlow.value = smartFlow.value.copy(energyFilter = "high", discoveryBalance = 0.8f)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("smart_reset_tune_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(resetCalled)
+        assertEquals(null, smartFlow.value.energyFilter)
+        assertEquals(null, smartFlow.value.selectedMood)
+        assertEquals(0.5f, smartFlow.value.discoveryBalance, 0.001f)
+        assertEquals(true, smartFlow.value.seedFromCurrent)
+    }
 }

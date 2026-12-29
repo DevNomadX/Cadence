@@ -657,9 +657,9 @@ fun ExpressiveArtworkFrame(
     showHairlineBorder: Boolean = false
 ) {
     val performanceMode = LocalPerformanceMode.current
-    val shape = shapeOverride ?: artworkShape.toComposeShape()
-    val shouldScale = animateScale && !performanceMode
-    val scale = if (shouldScale) {
+    val shouldAnimateHero = animateScale && !performanceMode
+    val shouldMorphShape = shouldAnimateHero && shapeOverride == null
+    val scale = if (shouldAnimateHero) {
         animateFloatAsState(
             targetValue = if (isPlaying) 1f else 0.94f,
             animationSpec = spring(
@@ -670,6 +670,22 @@ fun ExpressiveArtworkFrame(
         ).value
     } else {
         1f
+    }
+    val shape = if (shouldMorphShape) {
+        val rawMorph = animateFloatAsState(
+            targetValue = ExpressiveArtworkShape.targetMorphProgress(isPlaying, performanceMode),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            label = "artwork_shape_morph"
+        ).value
+        val quantized = ExpressiveArtworkShape.quantizeMorphProgress(rawMorph)
+        remember(artworkShape, quantized) {
+            artworkShape.toMorphedShape(quantized)
+        }
+    } else {
+        shapeOverride ?: artworkShape.toComposeShape()
     }
 
     val cd = stringResource(R.string.album_art_cd, track?.title ?: stringResource(R.string.app_name))
@@ -686,9 +702,9 @@ fun ExpressiveArtworkFrame(
     Surface(
         shape = shape,
         color = surfaceBg,
-        tonalElevation = if (shouldScale) 4.dp else 0.dp,
-        shadowElevation = if (shouldScale && isPlaying) 12.dp else if (shouldScale) 4.dp else 0.dp,
-        modifier = if (shouldScale) modifier.scale(scale) else modifier
+        tonalElevation = if (shouldAnimateHero) 4.dp else 0.dp,
+        shadowElevation = if (shouldAnimateHero && isPlaying) 12.dp else if (shouldAnimateHero) 4.dp else 0.dp,
+        modifier = if (shouldAnimateHero) modifier.scale(scale) else modifier
     ) {
         TrackArtwork(
             artworkUri = track?.artworkPath,

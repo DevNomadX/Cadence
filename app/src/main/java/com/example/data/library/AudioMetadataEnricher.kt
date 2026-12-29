@@ -89,7 +89,8 @@ data class DirectAudioFileMetadata(
     val bitrateKbps: Int,
     val sampleRateHz: Int,
     val bitDepth: Int,
-    val embeddedArtworkBytes: ByteArray? = null
+    val embeddedArtworkBytes: ByteArray? = null,
+    val bpm: Int = 0
 )
 
 /**
@@ -150,7 +151,8 @@ class AndroidDirectAudioMetadataReader : DirectAudioMetadataReader {
                 bitrateKbps = bitrateKbps,
                 sampleRateHz = sampleRateHz,
                 bitDepth = bitDepth,
-                embeddedArtworkBytes = artBytes
+                embeddedArtworkBytes = artBytes,
+                bpm = EmbeddedBpmExtractor.extractFromFile(file)
             )
         } catch (_: Exception) {
             // If MediaMetadataRetriever fails (e.g., partial/unsupported header), still surface
@@ -223,6 +225,7 @@ class AudioMetadataEnricher(
                     var bitrateKbps = entity.bitrateKbps
                     var sampleRateHz = entity.sampleRateHz
                     var bitDepth = entity.bitDepth
+                    var bpm = entity.bpm
                     var artworkPath = entity.artworkPath
                     var artworkColorArgb = entity.artworkColorArgb
 
@@ -242,6 +245,10 @@ class AudioMetadataEnricher(
                         }
                     }
 
+                    if (bpm <= 0 && !entity.localUriString.isNullOrBlank()) {
+                        bpm = EmbeddedBpmExtractor.extractFromUri(context, entity.localUriString)
+                    }
+
                     if (bitrateKbps <= 0 && entity.fileSizeBytes > 0L && entity.durationMs >= 1000L) {
                         bitrateKbps = ((entity.fileSizeBytes * 8L) / entity.durationMs).toInt().coerceAtLeast(0)
                     }
@@ -256,6 +263,7 @@ class AudioMetadataEnricher(
                             bitrateKbps = bitrateKbps,
                             sampleRateHz = sampleRateHz,
                             bitDepth = bitDepth,
+                            bpm = bpm,
                             artworkPath = artworkPath,
                             artworkColorArgb = artworkColorArgb
                         ).toDomain()
@@ -279,7 +287,8 @@ class AudioMetadataEnricher(
                         artworkPath = artworkPath,
                         artworkColorArgb = artworkColorArgb,
                         moodTags = encodedTags,
-                        affinityScore = affinity
+                        affinityScore = affinity,
+                        bpm = bpm
                     )
 
                     if (entity.language.isNullOrBlank() ||

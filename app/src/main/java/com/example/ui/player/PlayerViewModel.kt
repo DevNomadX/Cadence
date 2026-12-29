@@ -1012,26 +1012,34 @@ class PlayerViewModel private constructor(
 
     fun loadLyricsForTrack(track: Track) {
         val existing = _lyricsState.value
-        if (existing is LyricsUiState.Available && existing.lyrics.trackId == track.id) return
-        if (existing is LyricsUiState.Empty &&
-            existing.trackId == track.id &&
-            !OfflineLyricsLoader.hasMedia3CachedLyrics(track.id)
-        ) return
+        val alreadyShowingSameTrack =
+            existing is LyricsUiState.Available && existing.lyrics.trackId == track.id
+        val cachedPreview = if (!alreadyShowingSameTrack) {
+            OfflineLyricsLoader.peekCachedLyrics(track)?.takeIf { it.lines.isNotEmpty() }
+        } else {
+            null
+        }
 
-        // Pure in-memory LRU hit (zero disk/extractor I/O) avoids Loading -> Available flash
-        // during the ModalBottomSheet opening animation.
-        val cached = OfflineLyricsLoader.peekCachedLyrics(track)
-        if (cached != null && cached.lines.isNotEmpty()) {
-            lyricsLoadJob?.cancel()
-            _lyricsState.value = LyricsUiState.Available(cached)
-            return
+        if (cachedPreview != null) {
+            _lyricsState.value = LyricsUiState.Available(cachedPreview)
+        } else if (!alreadyShowingSameTrack) {
+            _lyricsState.value = LyricsUiState.Loading(track.id)
         }
 
         lyricsLoadJob?.cancel()
-        _lyricsState.value = LyricsUiState.Loading(track.id)
         lyricsLoadJob = viewModelScope.launch {
             val loaded = OfflineLyricsLoader.loadLyricsForTrack(getApplication(), track)
-            _lyricsState.value = if (loaded != null && loaded.lines.isNotEmpty()) {
+            val newState = if (loaded != null && loaded.lines.isNotEmpty()) {
+                LyricsUiState.Available(loaded)
+            } else {
+                LyricsUiState.Empty(trackId = track.id, trackTitle = track.title)
+            }
+
+            if (_lyricsState.value != newState) {
+                _lyricsState.value = newState
+            }
+
+            if (loaded != null && loaded.lines.isNotEmpty() && !alreadyShowingSameTrack) {
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching {
                         val lyricsBody = loaded.lines.joinToString("\n") { it.text }
@@ -1042,9 +1050,6 @@ class PlayerViewModel private constructor(
                         )
                     }
                 }
-                LyricsUiState.Available(loaded)
-            } else {
-                LyricsUiState.Empty(trackId = track.id, trackTitle = track.title)
             }
         }
     }
@@ -1178,6 +1183,74 @@ class PlayerViewModel private constructor(
                 showSnackbar("This playlist is empty")
             } else {
                 playTracks(tracks, startIndex = 0, shuffle = shuffle)
+            }
+        }
+    }
+
+    fun importM3uPlaylist(uri: Uri) {
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Unable to read playlist file")
+                    val entries = com.example.data.playlist.M3uPlaylistCodec.parseM3u(text)
+                    val library = libraryState.value.allTracks
+                    val matched = com.example.data.playlist.M3uPlaylistCodec.matchEntriesToLibrary(entries, library)
+                    val fileName = uri.lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Imported M3U"
+                    Triple(fileName, entries.size, matched)
+                }
+            }
+            result.onSuccess { (playlistName, totalEntries, matchedTracks) ->
+                if (matchedTracks.isEmpty()) {
+                    showSnackbar("No matching library tracks found ($totalEntries entries)")
+                } else {
+                    libraryRepo.createPlaylist(playlistName, matchedTracks.map { it.id })
+                    showSnackbar("Imported \"$playlistName\" (${matchedTracks.size}/$totalEntries tracks)")
+                }
+            }.onFailure {
+                showSnackbar("Could not import M3U playlist")
+            }
+        }
+    }
+
+    fun exportPlaylistAsM3u(playlistId: Long, targetUri: Uri) {
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tracks = libraryRepo.getPlaylistTracksOnce(playlistId)
+                    val m3uText = com.example.data.playlist.M3uPlaylistCodec.serializeM3u(tracks)
+                    appContext.contentResolver.openOutputStream(targetUri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(m3uText)
+                    } ?: error("Unable to write M3U file")
+                    tracks.size
+                }
+            }
+            result.onSuccess { count ->
+                showSnackbar("Exported $count track${if (count == 1) "" else "s"} to M3U")
+            }.onFailure {
+                showSnackbar("Could not export M3U playlist")
+            }
+        }
+    }
+
+    fun saveMonthlyRecapImage() {
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val insights = discoverState.value.insights
+            val tracks = libraryState.value.allTracks
+            val recap = com.example.data.recap.ListeningRecapRenderer.buildRecap(insights, tracks)
+            val result = com.example.data.recap.ListeningRecapRenderer.saveRecapPng(appContext, recap)
+            result.onSuccess {
+                showSnackbar(appContext.getString(com.example.R.string.recap_saved_toast))
+            }.onFailure {
+                showSnackbar(appContext.getString(com.example.R.string.recap_save_failed))
             }
         }
     }
@@ -1573,6 +1646,14 @@ class PlayerViewModel private constructor(
 
     fun setPerformanceModeEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepo.setPerformanceModeEnabled(enabled) }
+    }
+
+    fun setArtworkColorsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepo.setArtworkColorsEnabled(enabled) }
+    }
+
+    fun setBlurEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepo.setBlurEffectsEnabled(enabled) }
     }
 
     fun setMinTrackDurationSec(seconds: Int) {

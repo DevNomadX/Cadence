@@ -381,8 +381,8 @@ class LibraryAndDiscoverRedesignTest {
         composeRule.onNodeWithTag("discover_header_subtitle").assertDoesNotExist()
         val searchBounds = composeRule.onNodeWithTag("discover_search_button").getUnclippedBoundsInRoot()
         val settingsBounds = composeRule.onNodeWithTag("discover_settings_button").getUnclippedBoundsInRoot()
-        assertEquals(44f, searchBounds.width.value, 2f)
-        assertEquals(44f, settingsBounds.width.value, 2f)
+        assertEquals(48f, searchBounds.width.value, 2f)
+        assertEquals(48f, settingsBounds.width.value, 2f)
 
         composeRule.onNodeWithTag("discover_search_button").performClick()
         assertTrue(searchOpened)
@@ -410,7 +410,7 @@ class LibraryAndDiscoverRedesignTest {
         composeRule.onNodeWithTag("discover_routine_play_${activeRoutine.type.id}").performClick()
         assertTrue(playedTracksCount > 0)
 
-        // Section 2: Mood Playlists (132dp x 132dp tonal mood tiles)
+        // Section 2: Mood Playlists (232dp x 144dp rich mood cards moved from Home)
         composeRule.onNodeWithTag("discover_list")
             .performScrollToNode(hasTestTag("discover_mood_playlists_section"))
         composeRule.onNodeWithTag("discover_mood_playlists_section").assertIsDisplayed()
@@ -419,10 +419,10 @@ class LibraryAndDiscoverRedesignTest {
         val moodTileBounds = composeRule
             .onNodeWithTag("discover_mood_card_${firstMood.mood.id}")
             .getUnclippedBoundsInRoot()
-        assertEquals(132f, moodTileBounds.width.value, 2f)
-        assertEquals(132f, moodTileBounds.height.value, 2f)
+        assertEquals(232f, moodTileBounds.width.value, 2f)
+        assertEquals(144f, moodTileBounds.height.value, 2f)
 
-        // Section 3: Made for you (Featured Daily Mix card with 104dp cover, pill, shaped-by text, Tune Mix, 3-dot menu)
+        // Section 3: Made for you (unified flagship mix card merging Daily Mix + Smart Mix)
         composeRule.onNodeWithTag("discover_list")
             .performScrollToKey("section_made_for_you")
         composeRule.waitForIdle()
@@ -438,13 +438,9 @@ class LibraryAndDiscoverRedesignTest {
         composeRule.onNodeWithTag("discover_tune_daily_mix_button").assertIsDisplayed()
         composeRule.onNodeWithTag("discover_daily_mix_menu").assertIsDisplayed()
 
-        // Section 4: Smart Mix (250dp wide compact cards + Tune & Play All pills)
-        composeRule.onNodeWithTag("discover_list")
-            .performScrollToNode(hasTestTag("discover_smart_mix_row"))
-        composeRule.onNodeWithTag("discover_smart_mix_header").assertIsDisplayed()
-        composeRule.onNodeWithTag("discover_tune_smart_mix_button").assertIsDisplayed()
-        val smartCardBounds = composeRule.onNodeWithTag("discover_smart_mix_card_0").getUnclippedBoundsInRoot()
-        assertEquals(250f, smartCardBounds.width.value, 3f)
+        // Duplicate Smart Mix shelf is merged into Made for you
+        composeRule.onNodeWithTag("discover_smart_mix_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("discover_tune_smart_mix_button").assertDoesNotExist()
 
         // Section 5: Listening Insights 2x2 Bento Grid + detail modal sheet
         composeRule.onNodeWithTag("discover_list")
@@ -621,8 +617,8 @@ class LibraryAndDiscoverRedesignTest {
             middleColumnWidth >= 160f
         )
         assertTrue(
-            "Available artist budget (${availableArtistBudget}dp) after duration & HI-FI must be >= 96dp on 360dp screen",
-            availableArtistBudget >= 96f
+            "Available artist budget (${availableArtistBudget}dp) after duration & HI-FI must be >= 84dp on 360dp screen with 48dp row action targets",
+            availableArtistBudget >= 84f
         )
         assertTrue(
             "Title right (${titleBounds.right.value}) must stay inside row bounds (${rowBounds.right.value})",

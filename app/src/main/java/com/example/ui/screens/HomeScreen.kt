@@ -81,12 +81,16 @@ import com.example.playback.PlaybackProgress
 import com.example.ui.components.AudioPulseBars
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
+import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.HomeUiState
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceMotion
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.LocalPerformanceMode
-import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.ScallopedCircleShape
 import com.example.ui.theme.SoftCloverShape
 import com.example.ui.theme.SuperellipseSquircleShape
@@ -107,11 +111,9 @@ import kotlin.random.Random
 
 private val IdleHomeProgressFlow: StateFlow<PlaybackProgress> = MutableStateFlow(PlaybackProgress())
 
-private val BentoTileShape = RoundedCornerShape(22.dp)
-private val DailyPickCoverShape = RoundedCornerShape(20.dp)
-private val GalleryCoverShape = RoundedCornerShape(24.dp)
-private val MoodCardShape = RoundedCornerShape(24.dp)
-private val MoodArtworkShape = RoundedCornerShape(16.dp)
+private val BentoTileShape = CadenceShapes.card
+private val DailyPickCoverShape = CadenceShapes.cardCompact
+private val GalleryCoverShape = CadenceShapes.card
 
 // Expressive geometric icon badge shapes for the 2x2 Bento Library Grid
 private val FavoritesBadgeShape = ScallopedCircleShape(lobes = 10, amplitudeFraction = 0.06f)
@@ -309,102 +311,14 @@ fun formatHomeSubtitle(
     return candidates[index]
 }
 
-@Immutable
-internal data class HomeMoodDisplay(
-    val title: String,
-    val subtitle: String,
-    val topColor: Color,
-    val bottomColor: Color,
-    val accentColor: Color,
-    val primaryText: Color,
-    val secondaryText: Color
-)
-
-private data class MoodPalette(
-    val top: Color,
-    val bottom: Color,
-    val accent: Color,
-    val primary: Color,
-    val secondary: Color
-)
-
-internal fun resolveHomeMoodDisplay(
-    playlist: MoodSmartPlaylist,
-    colorScheme: ColorScheme
-): HomeMoodDisplay {
-    val hasCustomTitle = playlist.title.isNotBlank() && playlist.title != playlist.mood.label
-    val defaultTitle = when (playlist.mood) {
-        SmartMoodTag.LATE_NIGHT -> "Nostalgic Nights"
-        SmartMoodTag.ACOUSTIC -> "Acoustic Sessions"
-        SmartMoodTag.SOULFUL -> "Soulful Warmth"
-        SmartMoodTag.UPBEAT -> "Upbeat Energy"
-        SmartMoodTag.LOSSLESS_HIFI -> "Studio Lossless"
-    }
-    val defaultSubtitle = when (playlist.mood) {
-        SmartMoodTag.LATE_NIGHT -> "Melodies that stay with you"
-        SmartMoodTag.ACOUSTIC -> "Warm strings & stripped-back takes"
-        SmartMoodTag.SOULFUL -> "Rich vocals & timeless grooves"
-        SmartMoodTag.UPBEAT -> "Bright rhythms to lift the room"
-        SmartMoodTag.LOSSLESS_HIFI -> "Uncompressed master-grade sound"
-    }
-    val bg = colorScheme.background
-    val low = colorScheme.surfaceContainerLow
-    val highest = colorScheme.surfaceContainerHighest
-    val (top, bottom, accent, primary, secondary) = when (playlist.mood) {
-        SmartMoodTag.LATE_NIGHT -> MoodPalette(
-            top = colorScheme.secondaryContainer.opaqueOver(bg, 0.96f),
-            bottom = colorScheme.secondaryContainer.opaqueOver(low, 0.84f),
-            accent = colorScheme.secondary,
-            primary = colorScheme.onSecondaryContainer,
-            secondary = colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
-        )
-        SmartMoodTag.ACOUSTIC -> MoodPalette(
-            top = colorScheme.tertiaryContainer.opaqueOver(bg, 0.96f),
-            bottom = colorScheme.tertiaryContainer.opaqueOver(low, 0.84f),
-            accent = colorScheme.tertiary,
-            primary = colorScheme.onTertiaryContainer,
-            secondary = colorScheme.onTertiaryContainer.copy(alpha = 0.78f)
-        )
-        SmartMoodTag.SOULFUL -> MoodPalette(
-            top = colorScheme.primaryContainer.opaqueOver(bg, 0.96f),
-            bottom = colorScheme.primaryContainer.opaqueOver(low, 0.84f),
-            accent = colorScheme.primary,
-            primary = colorScheme.onPrimaryContainer,
-            secondary = colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-        )
-        SmartMoodTag.UPBEAT -> MoodPalette(
-            top = colorScheme.secondaryContainer.opaqueOver(highest, 0.56f),
-            bottom = colorScheme.surfaceContainerHigh.opaqueOver(bg, 0.98f),
-            accent = colorScheme.secondary,
-            primary = colorScheme.onSurface,
-            secondary = colorScheme.onSurfaceVariant
-        )
-        SmartMoodTag.LOSSLESS_HIFI -> MoodPalette(
-            top = colorScheme.tertiaryContainer.opaqueOver(highest, 0.56f),
-            bottom = colorScheme.surfaceContainerHigh.opaqueOver(bg, 0.98f),
-            accent = colorScheme.tertiary,
-            primary = colorScheme.onSurface,
-            secondary = colorScheme.onSurfaceVariant
-        )
-    }
-    return HomeMoodDisplay(
-        title = if (hasCustomTitle) playlist.title else defaultTitle,
-        subtitle = if (hasCustomTitle && playlist.subtitle.isNotBlank()) playlist.subtitle else defaultSubtitle,
-        topColor = top,
-        bottomColor = bottom,
-        accentColor = accent,
-        primaryText = primary,
-        secondaryText = secondary
-    )
-}
-
 /**
  * Flagship Material 3 Expressive Home screen:
- * 1. Editorial Top Header (Bricolage Grotesque greeting + Plus Jakarta Sans subtitle + 42.dp Search/Settings circles)
+ * 1. Editorial Top Header (Bricolage Grotesque greeting + Plus Jakarta Sans subtitle + 48.dp touch-target Search/Settings circles)
  * 2. Signature "Jump Back In" Hero Card (96.dp artwork split + format badge + Stadium Play/Pause Pill + wavy scrubber)
- * 3. Compact 2x2 Bento Library Grid (88.dp tiles, 44.dp expressive icon badges, dynamic M3 tonal roles)
- * 4. Gallery-Grade "Recently Played" Shelf (140.dp rounded-24dp borderless album covers)
- * 5. Conditional "Made for Your Mood" Collections (omitted when empty)
+ * 3. Auto-Refreshing Daily Picks Shelf
+ * 4. Compact 2x2 Bento Library Grid (88.dp tiles, 44.dp expressive icon badges, dynamic M3 tonal roles)
+ * 5. Gallery-Grade "Recently Played" Shelf (140.dp borderless album covers)
+ * (Mood collection cards have moved to Discover to keep Home focused and uncluttered.)
  */
 @Composable
 fun HomeScreen(
@@ -504,10 +418,10 @@ fun HomeScreen(
                 .widthIn(max = 720.dp)
                 .testTag("home_list"),
             contentPadding = PaddingValues(
-                top = statusBarTop + 8.dp,
+                top = statusBarTop + CadenceSpacing.xs,
                 bottom = bottomClearance
             ),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sectionGap)
         ) {
             // 1. Editorial Top Header
             item(key = "home_header", contentType = "home_header") {
@@ -555,14 +469,14 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        HomeHeaderCircleButton(
+                        CadenceCircleActionButton(
                             icon = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.action_search),
                             containerColor = headerCircleSurface,
                             onClick = onOpenSearch,
                             testTag = "home_search_button"
                         )
-                        HomeHeaderCircleButton(
+                        CadenceCircleActionButton(
                             icon = Icons.Rounded.Settings,
                             contentDescription = stringResource(R.string.action_settings),
                             containerColor = headerCircleSurface,
@@ -845,99 +759,7 @@ fun HomeScreen(
                         }
                     }
                 }
-
-                // 5. Conditional "Made for Your Mood" Collections (omitted when empty)
-                if (uiState.moodCollections.isNotEmpty()) {
-                    item(key = "home_mood_section", contentType = "home_mood_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = stringResource(R.string.home_made_for_mood),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.2).sp
-                                ),
-                                color = colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .padding(horizontal = 20.dp)
-                                    .testTag("home_mood_section_header")
-                            )
-
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.testTag("home_mood_row")
-                            ) {
-                                items(
-                                    items = uiState.moodCollections,
-                                    key = { playlist -> "home_mood_${playlist.mood.id}" },
-                                    contentType = { "home_mood_card" }
-                                ) { playlist ->
-                                    val onPlayMood = remember(playlist, onPlayTracks) {
-                                        { onPlayTracks(playlist.tracks, false) }
-                                    }
-                                    HomeMoodCard(
-                                        playlist = playlist,
-                                        artworkShape = artworkShape,
-                                        colorScheme = colorScheme,
-                                        onClick = onPlayMood
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun HomeHeaderCircleButton(
-    icon: ImageVector,
-    contentDescription: String,
-    containerColor: Color,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    val isLowEndMode = LocalPerformanceMode.current
-    val interaction = remember { MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (!isLowEndMode && isPressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 620f),
-        label = "home_header_circle_scale"
-    )
-
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .testTag(testTag)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }
@@ -1298,138 +1120,6 @@ private fun HomeGalleryRecentTile(
 }
 
 @Composable
-private fun HomeMoodCard(
-    playlist: MoodSmartPlaylist,
-    artworkShape: ExpressiveArtworkShape,
-    colorScheme: ColorScheme,
-    onClick: () -> Unit
-) {
-    val isLowEndMode = LocalPerformanceMode.current
-    val interaction = remember { MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (!isLowEndMode && isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 580f),
-        label = "home_mood_card_scale"
-    )
-    val display = remember(playlist.mood, playlist.title, playlist.subtitle, colorScheme) {
-        resolveHomeMoodDisplay(playlist, colorScheme)
-    }
-    val gradient = remember(display.topColor, display.bottomColor) {
-        Brush.verticalGradient(listOf(display.topColor, display.bottomColor))
-    }
-    val badgeBg = remember(colorScheme.surface, display.topColor) {
-        colorScheme.surface.opaqueOver(display.topColor, 0.28f)
-    }
-    val leadTrack = playlist.tracks.firstOrNull()
-    val countLabel = if (playlist.tracks.size == 1) "1 song" else "${playlist.tracks.size} songs"
-
-    Surface(
-        shape = MoodCardShape,
-        color = display.topColor,
-        border = BorderStroke(1.dp, display.accentColor.copy(alpha = 0.20f)),
-        modifier = Modifier
-            .testTag("home_mood_card_${playlist.mood.id}")
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .width(232.dp)
-            .height(144.dp)
-            .clip(MoodCardShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(gradient)
-                .drawBehind {
-                    drawCircle(
-                        color = display.accentColor.copy(alpha = 0.08f),
-                        radius = size.height * 0.65f,
-                        center = Offset(size.width * 0.94f, size.height * 0.96f)
-                    )
-                }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Surface(
-                    shape = MoodArtworkShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, display.primaryText.copy(alpha = 0.14f)),
-                    modifier = Modifier.size(54.dp)
-                ) {
-                    ExpressiveArtworkFrame(
-                        track = leadTrack,
-                        artworkShape = artworkShape,
-                        isPlaying = false,
-                        animateScale = false,
-                        decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                        shapeOverride = MoodArtworkShape,
-                        showHairlineBorder = false,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = badgeBg,
-                    border = BorderStroke(1.dp, display.accentColor.copy(alpha = 0.22f))
-                ) {
-                    Text(
-                        text = countLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = display.primaryText,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = display.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    ),
-                    color = display.primaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = display.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = display.secondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun HomeEmptyCard(
     artworkShape: ExpressiveArtworkShape,
     cardSurface: Color,
@@ -1438,9 +1128,9 @@ private fun HomeEmptyCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         color = cardSurface,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.32f)),
+        border = BorderStroke(CadenceBorders.width, colorScheme.outlineVariant.copy(alpha = CadenceBorders.CARD_ALPHA)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)

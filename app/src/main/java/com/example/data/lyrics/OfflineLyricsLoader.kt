@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
+import java.util.zip.CRC32
 
 /**
  * Offline lyrics loader that runs strictly on [Dispatchers.IO].
@@ -23,7 +24,8 @@ import java.nio.charset.Charset
  * 3. Runtime Media3 [androidx.media3.common.Metadata] / [androidx.media3.common.MediaMetadata] fallback cache.
  *
  * Ranking prefers Word-synced > Line-synced > Plain unsynced, with bounded in-memory LRU caching
- * keyed by track ID and file modification/size metadata so repeated opens do zero I/O.
+ * keyed by track ID and audio/sidecar fingerprints so unchanged tracks skip re-parsing and
+ * container scans while edited, added, or deleted `.lrc`/`.elrc` files invalidate immediately.
  */
 object OfflineLyricsLoader {
 
@@ -36,7 +38,7 @@ object OfflineLyricsLoader {
         val uriString: String,
         val fileSizeBytes: Long,
         val dateAdded: Long,
-        val fileLastModifiedMs: Long,
+        val sourceFingerprint: String,
         val media3Revision: Long
     )
 
@@ -53,7 +55,8 @@ object OfflineLyricsLoader {
 
     private data class SidecarReadResult(
         val text: String,
-        val originLabel: String
+        val originLabel: String,
+        val fingerprint: String
     )
 
     private data class FastCacheKey(
@@ -67,6 +70,7 @@ object OfflineLyricsLoader {
     private val cacheLock = Any()
     private val lyricsCache = LruCache<LyricsCacheKey, CachedLyricsEntry>(LYRICS_CACHE_CAPACITY)
     private val fastMemoryCache = LruCache<FastCacheKey, CachedLyricsEntry>(LYRICS_CACHE_CAPACITY)
+    private val activeFingerprintByTrack = HashMap<String, String>()
 
     private val media3Lock = Any()
     private var media3RevisionCounter = 0L
@@ -124,6 +128,7 @@ object OfflineLyricsLoader {
     /**
      * Pure in-memory LRU cache lookup safe to call on the main thread before opening the
      * Lyrics sheet. Never touches storage, ContentResolver, or media extractors.
+     * Callers should still revalidate via [loadLyricsForTrack] on IO to pick up external edits.
      */
     fun peekCachedLyrics(track: Track): TrackLyrics? {
         val uriString = track.localUriString?.takeIf { it.isNotBlank() }.orEmpty()
@@ -140,11 +145,20 @@ object OfflineLyricsLoader {
         }
     }
 
+    /** Evicts all cached lyrics entries for [trackId]. */
+    fun invalidateTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        synchronized(cacheLock) {
+            evictTrackLocked(trackId)
+        }
+    }
+
     /** Clears both parsed LRU cache and Media3 fallback cache (useful for tests & rescan). */
     fun clearCache() {
         synchronized(cacheLock) {
             lyricsCache.evictAll()
             fastMemoryCache.evictAll()
+            activeFingerprintByTrack.clear()
         }
         synchronized(media3Lock) {
             media3FallbackMap.clear()
@@ -160,33 +174,40 @@ object OfflineLyricsLoader {
                 return@withContext null
             }
 
-            val fileLastModified = uriString?.let { resolveLocalLastModified(it) } ?: 0L
+            val audioFingerprint = uriString?.let { resolveAudioFingerprint(context, it) } ?: "no_audio"
+            val sidecarResult = uriString?.let { readSidecarLyrics(context, it) }
+            val sidecarFingerprint = sidecarResult?.fingerprint ?: "no_sidecar"
+            val sourceFingerprint = "$audioFingerprint|$sidecarFingerprint"
+
             val cacheKey = LyricsCacheKey(
                 trackId = track.id,
                 uriString = uriString.orEmpty(),
                 fileSizeBytes = track.fileSizeBytes,
                 dateAdded = track.dateAdded,
-                fileLastModifiedMs = fileLastModified,
+                sourceFingerprint = sourceFingerprint,
                 media3Revision = media3Payload?.revision ?: 0L
             )
 
             synchronized(cacheLock) {
-                lyricsCache.get(cacheKey)?.let { cached ->
-                    return@withContext cached.lyrics
+                val previousFingerprint = activeFingerprintByTrack[track.id]
+                if (previousFingerprint != null && previousFingerprint != sourceFingerprint) {
+                    evictTrackLocked(track.id)
+                } else {
+                    lyricsCache.get(cacheKey)?.let { cached ->
+                        return@withContext cached.lyrics
+                    }
                 }
             }
 
             var bestSidecar: TrackLyrics? = null
-            if (uriString != null) {
-                readSidecarLyrics(context, uriString)?.let { sidecar ->
-                    val parsed = LyricsParser.parse(
-                        rawText = sidecar.text,
-                        trackId = track.id,
-                        sourceOrigin = sidecar.originLabel
-                    )
-                    if (parsed.lines.isNotEmpty()) {
-                        bestSidecar = parsed
-                    }
+            if (sidecarResult != null) {
+                val parsed = LyricsParser.parse(
+                    rawText = sidecarResult.text,
+                    trackId = track.id,
+                    sourceOrigin = sidecarResult.originLabel
+                )
+                if (parsed.lines.isNotEmpty()) {
+                    bestSidecar = parsed
                 }
             }
 
@@ -238,6 +259,18 @@ object OfflineLyricsLoader {
         )
     }
 
+    private fun evictTrackLocked(trackId: String) {
+        activeFingerprintByTrack.remove(trackId)
+        val staleLyricsKeys = lyricsCache.snapshot().keys.filter { it.trackId == trackId }
+        for (key in staleLyricsKeys) {
+            lyricsCache.remove(key)
+        }
+        val staleFastKeys = fastMemoryCache.snapshot().keys.filter { it.trackId == trackId }
+        for (key in staleFastKeys) {
+            fastMemoryCache.remove(key)
+        }
+    }
+
     private fun putInCache(key: LyricsCacheKey, value: TrackLyrics?) {
         val entry = CachedLyricsEntry(value)
         val fastKey = FastCacheKey(
@@ -248,6 +281,11 @@ object OfflineLyricsLoader {
             media3Revision = key.media3Revision
         )
         synchronized(cacheLock) {
+            val prev = activeFingerprintByTrack[key.trackId]
+            if (prev != null && prev != key.sourceFingerprint) {
+                evictTrackLocked(key.trackId)
+            }
+            activeFingerprintByTrack[key.trackId] = key.sourceFingerprint
             lyricsCache.put(key, entry)
             fastMemoryCache.put(fastKey, entry)
         }
@@ -348,21 +386,53 @@ object OfflineLyricsLoader {
         }?.first
     }
 
-    private fun resolveLocalLastModified(uriString: String): Long {
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return 0L
+    private fun resolveAudioFingerprint(context: Context, uriString: String): String {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return "invalid_uri"
         val directPath = when {
             uri.scheme == "file" -> uri.path
             uri.scheme == null -> uriString
             else -> null
-        } ?: return 0L
+        }
+        if (!directPath.isNullOrBlank()) {
+            val audioFile = File(directPath)
+            return if (audioFile.isFile) {
+                "f:${audioFile.length()}:${audioFile.lastModified()}"
+            } else {
+                "f:missing"
+            }
+        }
+        if (uri.scheme == "content") {
+            val meta = queryContentUriMeta(context, uri)
+            if (meta != null) return "c:$meta"
+        }
+        return "u:${uriString.hashCode()}"
+    }
 
-        val audioFile = File(directPath)
-        val audioMod = if (audioFile.isFile) audioFile.lastModified() else 0L
-        val parent = audioFile.parentFile
-        val baseName = audioFile.nameWithoutExtension
-        val elrcMod = parent?.let { File(it, "$baseName.elrc").takeIf { f -> f.isFile }?.lastModified() } ?: 0L
-        val lrcMod = parent?.let { File(it, "$baseName.lrc").takeIf { f -> f.isFile }?.lastModified() } ?: 0L
-        return audioMod xor (elrcMod shl 1) xor (lrcMod shl 2)
+    private fun queryContentUriMeta(context: Context, uri: Uri): String? {
+        return runCatching {
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            )
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                val mod = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else -1L
+                "$size:$mod"
+            }
+        }.getOrNull()
+    }
+
+    private fun computeSidecarFingerprint(
+        originLabel: String,
+        length: Long,
+        lastModified: Long,
+        bytes: ByteArray
+    ): String {
+        val crc = CRC32().apply { update(bytes) }.value
+        return "$originLabel:$length:$lastModified:$crc"
     }
 
     private fun readSidecarLyrics(context: Context, uriString: String): SidecarReadResult? {
@@ -384,8 +454,17 @@ object OfflineLyricsLoader {
                     if (candidate.isFile && candidate.canRead() && candidate.length() in 1L..MAX_SIDECAR_BYTES) {
                         val bytes = runCatching { candidate.readBytes() }.getOrNull()
                         val text = bytes?.let { decodeTextWithBom(it) }?.trim()
-                        if (!text.isNullOrEmpty()) {
-                            return SidecarReadResult(text = text, originLabel = originLabel)
+                        if (bytes != null && !text.isNullOrEmpty()) {
+                            return SidecarReadResult(
+                                text = text,
+                                originLabel = originLabel,
+                                fingerprint = computeSidecarFingerprint(
+                                    originLabel = originLabel,
+                                    length = candidate.length(),
+                                    lastModified = candidate.lastModified(),
+                                    bytes = bytes
+                                )
+                            )
                         }
                     }
                 }
@@ -407,8 +486,14 @@ object OfflineLyricsLoader {
                             }
                         }.getOrNull()
                         val text = bytes?.let { decodeTextWithBom(it) }?.trim()
-                        if (!text.isNullOrEmpty()) {
-                            return SidecarReadResult(text = text, originLabel = originLabel)
+                        if (bytes != null && !text.isNullOrEmpty()) {
+                            val meta = queryContentUriMeta(context, siblingUri).orEmpty()
+                            val crc = CRC32().apply { update(bytes) }.value
+                            return SidecarReadResult(
+                                text = text,
+                                originLabel = originLabel,
+                                fingerprint = "$originLabel:saf:$meta:$crc"
+                            )
                         }
                     }
                 }

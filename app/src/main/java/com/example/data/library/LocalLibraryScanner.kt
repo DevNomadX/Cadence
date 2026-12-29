@@ -579,7 +579,7 @@ class LocalLibraryScanner(
                     artist = artist,
                     genre = genre,
                     folderName = folderName,
-                    bpm = existing?.bpm ?: 90,
+                    bpm = existing?.bpm?.takeIf { it > 0 } ?: 0,
                     codec = codec,
                     mimeType = mime,
                     bitDepth = existing?.bitDepth ?: 0,
@@ -608,7 +608,7 @@ class LocalLibraryScanner(
                     album = album,
                     genre = genre,
                     durationMs = durationMs,
-                    bpm = existing?.bpm ?: 90,
+                    bpm = existing?.bpm?.takeIf { it > 0 } ?: 0,
                     artworkResId = null,
                     artworkPath = albumArtUri,
                     localUriString = uriStr,
@@ -670,13 +670,15 @@ class LocalLibraryScanner(
             artworkCache.cacheArtworkBytesWithColor(meta.embeddedArtworkBytes)
         } else null
 
+        val resolvedBpm = meta.bpm.takeIf { it > 0 } ?: existing?.bpm?.takeIf { it > 0 } ?: 0
+
         val tags = LocalMoodAndAffinityEngine.classifyTrackMoods(
             title = meta.title,
             album = meta.album,
             artist = meta.artist,
             genre = meta.genre,
             folderName = folderName,
-            bpm = existing?.bpm ?: 90,
+            bpm = resolvedBpm,
             codec = codec,
             mimeType = meta.mimeType,
             bitDepth = meta.bitDepth,
@@ -705,7 +707,7 @@ class LocalLibraryScanner(
             album = meta.album,
             genre = meta.genre,
             durationMs = meta.durationMs,
-            bpm = existing?.bpm ?: 90,
+            bpm = resolvedBpm,
             artworkResId = null,
             artworkPath = cachedArt?.path ?: existing?.artworkPath,
             localUriString = uriStr,
@@ -1244,6 +1246,7 @@ class LocalLibraryScanner(
             }
             val cachedArt = artworkCache.cacheArtworkBytesWithColor(embeddedArtBytes)
             val uriStr = uri.toString()
+            val extractedBpm = EmbeddedBpmExtractor.extractFromUri(context, uriStr)
 
             val computedTags = LocalMoodAndAffinityEngine.classifyTrackMoods(
                 title = title,
@@ -1251,7 +1254,7 @@ class LocalLibraryScanner(
                 artist = artist,
                 genre = genre,
                 folderName = folderName,
-                bpm = 90,
+                bpm = extractedBpm,
                 codec = codec,
                 mimeType = effectiveMime,
                 bitDepth = 0,
@@ -1276,7 +1279,7 @@ class LocalLibraryScanner(
                 album = album,
                 genre = genre,
                 durationMs = durationMs,
-                bpm = 90,
+                bpm = extractedBpm,
                 artworkResId = null,
                 artworkPath = cachedArt.path,
                 localUriString = uriStr,

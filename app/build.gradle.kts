@@ -125,6 +125,10 @@ composeCompiler {
   includeTraceMarkers = false
 }
 
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 tasks.configureEach {
   if (name == "reportDebugComposeMappingErrors") {
     enabled = false

@@ -76,6 +76,9 @@ import com.example.data.ThemePreferences
 import com.example.data.Track
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.MonoFontFamily
@@ -100,6 +103,8 @@ fun SettingsScreen(
     onToggleWavyScrubber: (Boolean) -> Unit,
     onToggleAmbientAura: (Boolean) -> Unit,
     onTogglePerformanceMode: (Boolean) -> Unit,
+    onToggleArtworkColors: (Boolean) -> Unit = {},
+    onToggleBlurEffects: (Boolean) -> Unit = {},
     onAddFolder: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     onRescanFolders: () -> Unit,
@@ -148,6 +153,8 @@ fun SettingsScreen(
             onSelectPalette = onSelectPalette,
             onSelectAppearance = onSelectAppearance,
             onSelectArtworkShape = onSelectArtworkShape,
+            onToggleArtworkColors = onToggleArtworkColors,
+            onToggleBlurEffects = onToggleBlurEffects,
             modifier = modifier
         )
         return
@@ -187,7 +194,8 @@ fun SettingsScreen(
     // Search visibility flags per item & section
     val showAppearanceCard = matches(
         "appearance", "theme", "color", "palette", "dark", "light", "auto", "shape", "artwork",
-        "personalize", themePrefs.palette.displayName, themePrefs.artworkShape.displayName
+        "personalize", "blur", "frosted", "glass", "dynamic", "album art",
+        themePrefs.palette.displayName, themePrefs.artworkShape.displayName
     )
 
     val showGapless = matches("gapless", "playback", "seamless", "album", "audio")
@@ -363,17 +371,17 @@ fun SettingsScreen(
                     .widthIn(max = 680.dp)
                     .testTag("settings_list"),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 12.dp,
-                    bottom = navBarBottom + 24.dp
+                    start = CadenceSpacing.md,
+                    end = CadenceSpacing.md,
+                    top = CadenceSpacing.sm,
+                    bottom = navBarBottom + CadenceSpacing.xl
                 ),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(CadenceSpacing.md)
             ) {
                 if (!hasAnyResults) {
                     item(key = "search_empty", contentType = "search_empty") {
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
+                            shape = CadenceShapes.cardLarge,
                             color = cardColor,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -743,7 +751,7 @@ private fun SettingsSearchField(
     Surface(
         shape = CircleShape,
         color = colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(44.dp)
+        modifier = modifier.height(48.dp)
     ) {
         Box(
             modifier = Modifier
@@ -791,15 +799,15 @@ private fun AppearanceSummaryBentoCard(
     val composeShape = remember(artworkShape) { artworkShape.toComposeShape() }
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         color = cardColor,
         border = BorderStroke(
-            width = 1.dp,
+            width = CadenceBorders.width,
             color = colorScheme.outlineVariant.opaqueOver(cardColor, 0.40f)
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(CadenceShapes.cardLarge)
             .clickable(onClick = onClick)
             .testTag("settings_appearance_card")
     ) {
@@ -921,7 +929,7 @@ private fun SummaryStatPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = CadenceShapes.row,
         color = pillBg,
         modifier = modifier
     ) {
@@ -990,12 +998,12 @@ private fun BentoCategorySection(
         }
 
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = CadenceShapes.cardLarge,
             color = cardColor,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = CadenceSpacing.md, vertical = 6.dp)
             ) {
                 content()
             }
@@ -1223,7 +1231,7 @@ private fun CardlessAboutEntryRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(CadenceShapes.row)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 4.dp, vertical = 14.dp)
                 .testTag("settings_about_row"),
@@ -1231,7 +1239,7 @@ private fun CardlessAboutEntryRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = CadenceShapes.thumbnail,
                 color = colorScheme.secondaryContainer,
                 contentColor = colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(40.dp)

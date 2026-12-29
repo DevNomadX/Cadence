@@ -64,6 +64,8 @@ import com.example.data.ThemePreferences
 import com.example.ui.components.ambientAuraBackdrop
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.ScallopedCircleShape
@@ -189,7 +191,7 @@ fun OnboardingScreen(
                 onStartListening = { onStartListening(scanAllFolders) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = CadenceSpacing.screenHorizontal, vertical = 14.dp)
             )
         }
     }
@@ -375,7 +377,7 @@ private fun OnboardingFeatureHighlightRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = CadenceShapes.thumbnail,
             color = colorScheme.secondaryContainer,
             contentColor = colorScheme.onSecondaryContainer,
             modifier = Modifier.size(40.dp)

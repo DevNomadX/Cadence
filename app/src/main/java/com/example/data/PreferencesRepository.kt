@@ -44,10 +44,13 @@ data class ThemePreferences(
     val wavyScrubberEnabled: Boolean = true,
     val ambientAuraEnabled: Boolean = true,
     val performanceModeEnabled: Boolean = false,
-    val isAutoPerformanceMode: Boolean = false
+    val isAutoPerformanceMode: Boolean = false,
+    val artworkColorsEnabled: Boolean = false,
+    val blurEffectsEnabled: Boolean = false
 ) {
     val effectiveWavyScrubber: Boolean get() = wavyScrubberEnabled && !performanceModeEnabled
     val effectiveAmbientAura: Boolean get() = ambientAuraEnabled && !performanceModeEnabled
+    val effectiveBlurEffects: Boolean get() = blurEffectsEnabled && !performanceModeEnabled
 }
 
 @Keep
@@ -79,6 +82,8 @@ data class UserPreferences(
     val wavyScrubberEnabled: Boolean = true,
     val ambientAuraEnabled: Boolean = true,
     val performanceModeEnabled: Boolean = false,
+    val artworkColorsEnabled: Boolean = false,
+    val blurEffectsEnabled: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
     val playbackSpeed: Float = 1.0f,
@@ -112,6 +117,8 @@ class PreferencesRepository(private val context: Context) {
         val WAVY_SCRUBBER = booleanPreferencesKey("wavy_scrubber_enabled")
         val AMBIENT_AURA = booleanPreferencesKey("ambient_aura_enabled")
         val PERFORMANCE_MODE = booleanPreferencesKey("performance_mode_enabled")
+        val ARTWORK_COLORS = booleanPreferencesKey("artwork_colors_enabled")
+        val BLUR_EFFECTS = booleanPreferencesKey("blur_effects_enabled")
         val SHUFFLE = booleanPreferencesKey("shuffle_enabled")
         val REPEAT = stringPreferencesKey("repeat_mode")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
@@ -173,7 +180,9 @@ class PreferencesRepository(private val context: Context) {
             wavyScrubberEnabled = prefs.safeGet(Keys.WAVY_SCRUBBER) ?: true,
             ambientAuraEnabled = prefs.safeGet(Keys.AMBIENT_AURA) ?: true,
             performanceModeEnabled = perfEnabled,
-            isAutoPerformanceMode = manualPerf == null && deviceIsLowRam
+            isAutoPerformanceMode = manualPerf == null && deviceIsLowRam,
+            artworkColorsEnabled = prefs.safeGet(Keys.ARTWORK_COLORS) ?: false,
+            blurEffectsEnabled = prefs.safeGet(Keys.BLUR_EFFECTS) ?: false
         )
         // Backfill synchronous startup mirror if DataStore has values not yet mirrored
         if (!syncThemePrefs.contains(SYNC_KEY_APPEARANCE) || !syncThemePrefs.contains(SYNC_KEY_PALETTE)) {
@@ -183,6 +192,8 @@ class PreferencesRepository(private val context: Context) {
                 .putString(SYNC_KEY_ARTWORK_SHAPE, resolved.artworkShape.id)
                 .putBoolean(SYNC_KEY_WAVY_SCRUBBER, resolved.wavyScrubberEnabled)
                 .putBoolean(SYNC_KEY_AMBIENT_AURA, resolved.ambientAuraEnabled)
+                .putBoolean(SYNC_KEY_ARTWORK_COLORS, resolved.artworkColorsEnabled)
+                .putBoolean(SYNC_KEY_BLUR_EFFECTS, resolved.blurEffectsEnabled)
                 .apply {
                     if (manualPerf != null) {
                         putBoolean(SYNC_KEY_HAS_MANUAL_PERF, true)
@@ -234,6 +245,8 @@ class PreferencesRepository(private val context: Context) {
             wavyScrubberEnabled = prefs.safeGet(Keys.WAVY_SCRUBBER) ?: true,
             ambientAuraEnabled = prefs.safeGet(Keys.AMBIENT_AURA) ?: true,
             performanceModeEnabled = prefs.safeGet(Keys.PERFORMANCE_MODE) ?: deviceIsLowRam,
+            artworkColorsEnabled = prefs.safeGet(Keys.ARTWORK_COLORS) ?: false,
+            blurEffectsEnabled = prefs.safeGet(Keys.BLUR_EFFECTS) ?: false,
             shuffleEnabled = prefs.safeGet(Keys.SHUFFLE) ?: false,
             repeatMode = runCatching { RepeatMode.fromId(prefs.safeGet(Keys.REPEAT)) }
                 .getOrDefault(RepeatMode.ALL),
@@ -321,6 +334,16 @@ class PreferencesRepository(private val context: Context) {
         context.cadenceDataStore.edit { it[Keys.PERFORMANCE_MODE] = enabled }
     }
 
+    suspend fun setArtworkColorsEnabled(enabled: Boolean) {
+        syncThemePrefs.edit().putBoolean(SYNC_KEY_ARTWORK_COLORS, enabled).apply()
+        context.cadenceDataStore.edit { it[Keys.ARTWORK_COLORS] = enabled }
+    }
+
+    suspend fun setBlurEffectsEnabled(enabled: Boolean) {
+        syncThemePrefs.edit().putBoolean(SYNC_KEY_BLUR_EFFECTS, enabled).apply()
+        context.cadenceDataStore.edit { it[Keys.BLUR_EFFECTS] = enabled }
+    }
+
     suspend fun setMinTrackDurationSec(seconds: Int) {
         context.cadenceDataStore.edit { it[Keys.MIN_TRACK_DURATION_SEC] = seconds.coerceIn(0, 300) }
     }
@@ -387,6 +410,8 @@ class PreferencesRepository(private val context: Context) {
         internal const val SYNC_KEY_AMBIENT_AURA = "ambient_aura_enabled"
         internal const val SYNC_KEY_HAS_MANUAL_PERF = "has_manual_performance_mode"
         internal const val SYNC_KEY_PERFORMANCE_MODE = "performance_mode_enabled"
+        internal const val SYNC_KEY_ARTWORK_COLORS = "artwork_colors_enabled"
+        internal const val SYNC_KEY_BLUR_EFFECTS = "blur_effects_enabled"
         internal const val SYNC_KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
         private fun isDeviceLowRam(context: Context): Boolean {
@@ -437,7 +462,9 @@ class PreferencesRepository(private val context: Context) {
                 wavyScrubberEnabled = runCatching { prefs.getBoolean(SYNC_KEY_WAVY_SCRUBBER, true) }.getOrDefault(true),
                 ambientAuraEnabled = runCatching { prefs.getBoolean(SYNC_KEY_AMBIENT_AURA, true) }.getOrDefault(true),
                 performanceModeEnabled = perfEnabled,
-                isAutoPerformanceMode = !hasManualPerf && lowRam
+                isAutoPerformanceMode = !hasManualPerf && lowRam,
+                artworkColorsEnabled = runCatching { prefs.getBoolean(SYNC_KEY_ARTWORK_COLORS, false) }.getOrDefault(false),
+                blurEffectsEnabled = runCatching { prefs.getBoolean(SYNC_KEY_BLUR_EFFECTS, false) }.getOrDefault(false)
             )
         }.getOrDefault(ThemePreferences())
     }

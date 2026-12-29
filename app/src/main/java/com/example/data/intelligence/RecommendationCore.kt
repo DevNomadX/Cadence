@@ -53,7 +53,7 @@ class TrackFeatureMatrix(
     val durationMs: LongArray,
     val favoriteFlags: IntArray,
     val categoryBitmasks: IntArray,
-    val bpmValues: IntArray = IntArray(trackIds.size) { 96 },
+    val bpmValues: IntArray = IntArray(trackIds.size) { 0 },
     val artistHashes: IntArray = IntArray(trackIds.size) { it },
     val languageHashes: IntArray = IntArray(trackIds.size) { 0 }
 ) {
@@ -133,7 +133,7 @@ class TrackFeatureMatrix(
                 durations[i] = t.durationMs.coerceAtLeast(0L)
                 favorites[i] = if (t.isFavorite) 1 else 0
                 categories[i] = encodeCategoryBitmask(t)
-                bpms[i] = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else inferDefaultBpm(categories[i])
+                bpms[i] = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else 0
                 artists[i] = LocalMoodAndAffinityEngine.normalizedArtistKey(t.artist).hashCode()
                 languages[i] = normalizedLanguageHash(t.language)
             }
@@ -197,13 +197,6 @@ class TrackFeatureMatrix(
             SmartMoodTag.SOULFUL -> CATEGORY_WARM_SOULFUL
             SmartMoodTag.UPBEAT -> CATEGORY_UPBEAT_ENERGETIC
             SmartMoodTag.LOSSLESS_HIFI -> 0
-        }
-
-        private fun inferDefaultBpm(categoryMask: Int): Int = when {
-            (categoryMask and CATEGORY_UPBEAT_ENERGETIC) != 0 -> 122
-            (categoryMask and CATEGORY_CALM_NOCTURNAL) != 0 -> 78
-            (categoryMask and CATEGORY_ACOUSTIC_FOCUS) != 0 -> 92
-            else -> 96
         }
     }
 }
@@ -539,9 +532,21 @@ object RecommendationCore {
                 }
                 if (energyKey != null) {
                     s += when (energyKey) {
-                        "low" -> if (bpm <= 95 || (mask and (TrackFeatureMatrix.CATEGORY_CALM_NOCTURNAL or TrackFeatureMatrix.CATEGORY_ACOUSTIC_FOCUS)) != 0) 0.16f else -0.14f
-                        "high" -> if (bpm >= 114 || (mask and TrackFeatureMatrix.CATEGORY_UPBEAT_ENERGETIC) != 0) 0.18f else -0.14f
-                        "medium" -> if (bpm in 88..118 || (mask and TrackFeatureMatrix.CATEGORY_WARM_SOULFUL) != 0) 0.12f else -0.05f
+                        "low" -> when {
+                            (bpm in 1..95) || (mask and (TrackFeatureMatrix.CATEGORY_CALM_NOCTURNAL or TrackFeatureMatrix.CATEGORY_ACOUSTIC_FOCUS)) != 0 -> 0.16f
+                            bpm == 0 -> 0f
+                            else -> -0.14f
+                        }
+                        "high" -> when {
+                            bpm >= 114 || (mask and TrackFeatureMatrix.CATEGORY_UPBEAT_ENERGETIC) != 0 -> 0.18f
+                            bpm == 0 -> 0f
+                            else -> -0.14f
+                        }
+                        "medium" -> when {
+                            bpm in 88..118 || (mask and TrackFeatureMatrix.CATEGORY_WARM_SOULFUL) != 0 -> 0.12f
+                            bpm == 0 -> 0f
+                            else -> -0.05f
+                        }
                         else -> 0f
                     }
                 }
@@ -574,7 +579,7 @@ object RecommendationCore {
                         s = 0.99f
                     } else {
                         if (seedMask != 0 && (mask and seedMask) != 0) s += 0.10f
-                        if (seedBpm > 0 && abs(bpm - seedBpm) <= 14) s += 0.08f
+                        if (seedBpm > 0 && bpm > 0 && abs(bpm - seedBpm) <= 14) s += 0.08f
                         if (seedLangHash != 0 && langHash == seedLangHash) s += 0.07f
                     }
                 } else if (dominantLanguageHash != 0 && langHash == dominantLanguageHash) {
@@ -1172,19 +1177,30 @@ object RecommendationCore {
         var minBpm = Int.MAX_VALUE
         var maxBpm = 0
         var sumBpm = 0
+        var knownBpmCount = 0
         var anyInferred = false
         for (i in orderedTracks.indices) {
             val t = orderedTracks[i]
-            val inferred = t.bpm <= 0
-            if (inferred) anyInferred = true
-            val b = if (inferred) 92 else t.bpm.coerceIn(45, 200)
+            val b = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else 0
             bpms[i] = b
-            if (b < minBpm) minBpm = b
-            if (b > maxBpm) maxBpm = b
-            sumBpm += b
+            if (b > 0) {
+                knownBpmCount++
+                if (b < minBpm) minBpm = b
+                if (b > maxBpm) maxBpm = b
+                sumBpm += b
+            } else {
+                anyInferred = true
+            }
         }
-        val avgBpm = (sumBpm.toDouble() / orderedTracks.size.toDouble()).roundToInt()
+        val avgBpm = if (knownBpmCount > 0) {
+            (sumBpm.toDouble() / knownBpmCount.toDouble()).roundToInt()
+        } else {
+            0
+        }
+        val resolvedMinBpm = if (knownBpmCount > 0) minBpm else 0
+        val resolvedMaxBpm = if (knownBpmCount > 0) maxBpm else 0
         val descriptor = when {
+            avgBpm <= 0 -> "curated_flow"
             avgBpm < 70 -> "largo_ambient"
             avgBpm <= 94 -> "downtempo_chill"
             avgBpm <= 114 -> "midtempo_groove"
@@ -1230,18 +1246,23 @@ object RecommendationCore {
             val sc = (scoresByTrackId[t.id] ?: 0.65f).toDouble().coerceIn(0.0, 1.0)
             scoreSum += sc
             val trackMood = resolvePrimaryInsightMood(t).lowercase(Locale.ROOT)
+            val trackBpm = bpms[i]
             val trackTempo = when {
-                bpms[i] < 70 -> "largo_ambient"
-                bpms[i] <= 94 -> "downtempo_chill"
-                bpms[i] <= 114 -> "midtempo_groove"
-                bpms[i] <= 132 -> "upbeat_driving"
+                trackBpm <= 0 -> "unknown"
+                trackBpm < 70 -> "largo_ambient"
+                trackBpm <= 94 -> "downtempo_chill"
+                trackBpm <= 114 -> "midtempo_groove"
+                trackBpm <= 132 -> "upbeat_driving"
                 else -> "fast_intense"
             }
             val reason = when {
-                seedTrack != null && t.id == seedTrack.id -> "Seed anchor, ${bpms[i]} BPM match"
-                t.isFavorite -> "Favorite track · ${bpms[i]} BPM $trackMood fit"
+                seedTrack != null && t.id == seedTrack.id ->
+                    if (trackBpm > 0) "Seed anchor, $trackBpm BPM match" else "Seed anchor · $trackMood match"
+                t.isFavorite ->
+                    if (trackBpm > 0) "Favorite track · $trackBpm BPM $trackMood fit" else "Favorite track · $trackMood fit"
                 t.completedPlayCount >= 2 -> "${t.completedPlayCount} full listens · $trackMood flow"
-                else -> "Aligned $trackMood mix at ${bpms[i]} BPM"
+                trackBpm > 0 -> "Aligned $trackMood mix at $trackBpm BPM"
+                else -> "Aligned $trackMood mix"
             }
             recommendations.add(
                 RecommendedTrack(
@@ -1256,13 +1277,25 @@ object RecommendationCore {
         }
 
         val avgScore = scoreSum / orderedTracks.size.toDouble()
-        val bpmSpreadPenalty = ((maxBpm - minBpm) / 140.0).coerceIn(0.0, 0.25)
+        val bpmSpreadPenalty = if (knownBpmCount >= 2) {
+            ((resolvedMaxBpm - resolvedMinBpm) / 140.0).coerceIn(0.0, 0.25)
+        } else {
+            0.0
+        }
         val cohesion = (avgScore - bpmSpreadPenalty * 0.4 + 0.10).coerceIn(0.35, 0.98)
 
-        val energyLevel = when {
-            avgBpm < 90 -> "low"
-            avgBpm <= 116 -> "medium"
-            else -> "high"
+        val energyLevel = if (avgBpm > 0) {
+            when {
+                avgBpm < 90 -> "low"
+                avgBpm <= 116 -> "medium"
+                else -> "high"
+            }
+        } else {
+            when (primaryMood) {
+                "energetic", "uplifting", "upbeat" -> "high"
+                "nocturnal", "late_night", "calm", "melancholic", "minimal" -> "low"
+                else -> "medium"
+            }
         }
         val valence = when (primaryMood) {
             "nocturnal", "late_night", "melancholic" -> "dark"
@@ -1286,7 +1319,7 @@ object RecommendationCore {
                 )
             ),
             tempoDescriptors = TempoDescriptors(
-                dominantBpmRange = BpmRange(min = minBpm, max = maxBpm),
+                dominantBpmRange = BpmRange(min = resolvedMinBpm, max = resolvedMaxBpm),
                 descriptor = descriptor,
                 pacingCurve = pacingCurve,
                 tempoInferred = anyInferred

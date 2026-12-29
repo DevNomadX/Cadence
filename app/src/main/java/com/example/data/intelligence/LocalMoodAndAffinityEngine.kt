@@ -405,9 +405,7 @@ object LocalMoodAndAffinityEngine {
                     upbeat -= 0.24f
                 }
                 bpm in 85..94 -> {
-                    // 90 is the scanner's default placeholder when BPM tag is absent:
-                    // apply a gentle prior for 90, stronger signal for explicit measured BPMs.
-                    val weight = if (bpm == 90) 0.16f else 0.36f
+                    val weight = 0.36f
                     lateNight += weight
                     soulful += weight * 0.85f
                     acoustic += weight * 0.80f
