@@ -715,6 +715,7 @@ fun ExpressiveArtworkFrame(
             decodeSizePx = decodeSizePx,
             showHairlineBorder = showHairlineBorder,
             trackId = track?.id,
+            applyClip = false,
             modifier = Modifier.fillMaxSize()
         )
     }

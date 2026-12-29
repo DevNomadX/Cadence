@@ -15,6 +15,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.playback.CadencePlaybackService
 import java.io.File
+import java.util.concurrent.Executors
 import kotlin.math.max
 
 /**
@@ -62,6 +63,9 @@ class CadencePlayerWidgetProvider : AppWidgetProvider() {
         private const val KEY_ARTWORK = "artwork_path"
         private const val KEY_IS_PLAYING = "is_playing"
         private const val WIDGET_ARTWORK_MAX_PX = 192
+        private val widgetExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "cadence-widget-refresh").apply { isDaemon = true }
+        }
 
         fun updateSnapshotAndRefresh(
             context: Context,
@@ -78,7 +82,9 @@ class CadencePlayerWidgetProvider : AppWidgetProvider() {
                 .putBoolean(KEY_IS_PLAYING, isPlaying)
                 .apply()
 
-            refreshAllWidgets(appContext)
+            widgetExecutor.execute {
+                runCatching { refreshAllWidgets(appContext) }
+            }
         }
 
         fun refreshAllWidgets(context: Context) {

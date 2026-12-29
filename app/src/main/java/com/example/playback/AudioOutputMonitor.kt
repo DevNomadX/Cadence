@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.StableList
 import com.example.data.toStableList
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Keep
 enum class AudioOutputRouteType {
@@ -70,6 +71,11 @@ object AudioOutputMonitor {
     private const val ACTION_LAUNCH_MEDIA_OUTPUT_DIALOG =
         "com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG"
 
+    @Volatile
+    private var lastKnownState: AudioOutputState = AudioOutputState()
+
+    internal fun cachedAudioOutputState(): AudioOutputState = lastKnownState
+
     fun queryAudioOutputState(context: Context): AudioOutputState {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val rawDevices = runCatching {
@@ -79,7 +85,7 @@ object AudioOutputMonitor {
         return resolveStateFromRawDevices(
             rawDevices = rawDevices,
             systemRouteHint = resolveSystemSelectedRouteHint(context)
-        )
+        ).also { lastKnownState = it }
     }
 
     internal fun resolveStateFromRawDevices(
@@ -277,30 +283,50 @@ object AudioOutputMonitor {
 fun rememberAudioOutputState(): AudioOutputState {
     val context = LocalContext.current
     var outputState by remember(context) {
-        mutableStateOf(AudioOutputMonitor.queryAudioOutputState(context))
+        mutableStateOf(AudioOutputMonitor.cachedAudioOutputState())
     }
 
     DisposableEffect(context) {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val appContext = context.applicationContext
+        val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val mainHandler = Handler(Looper.getMainLooper())
+        val disposed = AtomicBoolean(false)
+
+        fun refreshAsync() {
+            val worker = Thread {
+                val updated = runCatching { AudioOutputMonitor.queryAudioOutputState(appContext) }.getOrNull()
+                if (!disposed.get() && updated != null) {
+                    mainHandler.post {
+                        if (!disposed.get() && outputState != updated) {
+                            outputState = updated
+                        }
+                    }
+                }
+            }
+            worker.isDaemon = true
+            worker.name = "cadence-audio-route"
+            worker.start()
+        }
+
         if (audioManager == null) {
-            onDispose { }
+            onDispose { disposed.set(true) }
         } else {
             val callback = object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                    outputState = AudioOutputMonitor.queryAudioOutputState(context)
+                    refreshAsync()
                 }
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                    outputState = AudioOutputMonitor.queryAudioOutputState(context)
+                    refreshAsync()
                 }
             }
-            val mainHandler = Handler(Looper.getMainLooper())
             runCatching {
                 audioManager.registerAudioDeviceCallback(callback, mainHandler)
             }
-            outputState = AudioOutputMonitor.queryAudioOutputState(context)
+            refreshAsync()
 
             onDispose {
+                disposed.set(true)
                 runCatching {
                     audioManager.unregisterAudioDeviceCallback(callback)
                 }

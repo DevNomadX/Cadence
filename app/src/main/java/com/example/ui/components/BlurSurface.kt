@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -113,14 +114,14 @@ fun NowPlayingBlurredArtworkBackdrop(
         )
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().graphicsLayer { clip = true }) {
         if (mode == BlurRenderMode.RENDER_EFFECT_BLUR && !artworkUri.isNullOrBlank()) {
             val context = LocalContext.current
             val request = remember(context, artworkUri) {
                 buildArtworkImageRequest(
                     context = context,
                     artworkPath = artworkUri,
-                    decodeSizePx = 256,
+                    decodeSizePx = 128,
                     enableCrossfade = false
                 )
             }
@@ -130,7 +131,7 @@ fun NowPlayingBlurredArtworkBackdrop(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(radius = 56.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    .blur(radius = 32.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                     .testTag("now_playing_blur_backdrop")
             )
             Box(

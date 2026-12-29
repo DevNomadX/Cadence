@@ -8,9 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -528,35 +525,13 @@ fun CadenceApp(
                 val showFloatingDock = !useNavigationRail && !showSettings
                 val showMiniPlayer = showFloatingDock && currentTrack != null
 
-                @OptIn(ExperimentalSharedTransitionApi::class)
-                SharedTransitionLayout(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("cadence_floating_root")
                 ) {
-                    val sharedTransitionScope = this
-                    val performanceMode = LocalPerformanceMode.current
-                    val sharedArtworkKey = currentTrack?.let { "shared_artwork_${it.id}" }
-                    val miniSharedArtworkModifier = if (!performanceMode && sharedArtworkKey != null) {
-                        with(sharedTransitionScope) {
-                            Modifier.sharedElementWithCallerManagedVisibility(
-                                sharedContentState = rememberSharedContentState(key = sharedArtworkKey),
-                                visible = !isPlayerExpanded
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
-                    val heroSharedArtworkModifier = if (!performanceMode && sharedArtworkKey != null) {
-                        with(sharedTransitionScope) {
-                            Modifier.sharedElementWithCallerManagedVisibility(
-                                sharedContentState = rememberSharedContentState(key = sharedArtworkKey),
-                                visible = isPlayerExpanded
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
+                    val miniSharedArtworkModifier = Modifier
+                    val heroSharedArtworkModifier = Modifier
                     Box(modifier = Modifier.fillMaxSize()) {
                     // Full-bleed screen content extending all the way behind the floating pills
                     Row(
@@ -929,11 +904,13 @@ internal fun ExpandableNowPlayingOverlay(
     val coroutineScope = rememberCoroutineScope()
     val expansionAnimatable = remember { Animatable(if (isExpanded) 1f else 0f) }
     val dragOffsetAnimatable = remember { Animatable(0f) }
+    var isOverlayMounted by remember { mutableStateOf(isExpanded) }
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 108.dp.toPx() }
 
     LaunchedEffect(isExpanded, performanceMode) {
         if (isExpanded) {
+            isOverlayMounted = true
             dragOffsetAnimatable.snapTo(0f)
             if (performanceMode) {
                 expansionAnimatable.snapTo(1f)
@@ -946,7 +923,7 @@ internal fun ExpandableNowPlayingOverlay(
                     )
                 )
             }
-        } else {
+        } else if (isOverlayMounted) {
             if (containerHeightPx > 0f && dragOffsetAnimatable.value > 0f) {
                 val effectiveProgress =
                     (expansionAnimatable.value - (dragOffsetAnimatable.value / containerHeightPx)).coerceIn(0f, 1f)
@@ -958,14 +935,14 @@ internal fun ExpandableNowPlayingOverlay(
             } else {
                 expansionAnimatable.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                 )
             }
+            isOverlayMounted = false
         }
     }
 
-    val shouldCompose = isExpanded || expansionAnimatable.value > 0.001f
-    if (!shouldCompose) return
+    if (!isExpanded && !isOverlayMounted) return
 
     // Registered inside the overlay (after PersistentTabHost) so LIFO BackHandler priority always
     // collapses Now Playing before underlying Library/Settings/Tab back handlers run.
@@ -1034,6 +1011,9 @@ internal fun ExpandableNowPlayingOverlay(
                     val h = if (containerHeightPx > 0f) containerHeightPx else size.height
                     val p = expansionAnimatable.value.coerceIn(0f, 1f)
                     translationY = ((1f - p) * h) + dragOffsetAnimatable.value
+                    val scale = if (performanceMode) 1f else (0.96f + 0.04f * p)
+                    scaleX = scale
+                    scaleY = scale
                     alpha = (p * 1.45f).coerceIn(0f, 1f)
                 }
                 .background(MaterialTheme.colorScheme.background)

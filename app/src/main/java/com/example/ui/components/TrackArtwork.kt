@@ -134,12 +134,13 @@ fun TrackArtwork(
     @DrawableRes artworkResId: Int? = null,
     decodeSizePx: Int = 512,
     showHairlineBorder: Boolean = false,
-    trackId: String? = null
+    trackId: String? = null,
+    applyClip: Boolean = true
 ) {
     val performanceMode = LocalPerformanceMode.current
     val loadedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
-    Box(modifier = modifier.clip(shape)) {
+    Box(modifier = if (applyClip) modifier.clip(shape) else modifier) {
         when {
             artworkResId != null -> {
                 Image(
