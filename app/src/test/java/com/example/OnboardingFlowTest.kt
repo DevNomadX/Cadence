@@ -254,7 +254,10 @@ class OnboardingFlowTest {
 
         composeRule.onNodeWithTag("cadence_floating_root").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithTag("onboarding_screen").fetchSemanticsNodes().size)
-        assertTrue(runBlocking { prefs.hasCompletedOnboarding.first() })
+        assertTrue(
+            "Expected persisted DataStore onboarding flag to become true",
+            runBlocking { withTimeoutOrNull(5_000L) { prefs.hasCompletedOnboarding.first { it } } } == true
+        )
         assertTrue(PreferencesRepository.readStartupUserProfileSnapshot(app).hasCompletedOnboarding)
     }
 
@@ -402,7 +405,10 @@ class OnboardingFlowTest {
         assertEquals(0, composeRule.onAllNodesWithTag("onboarding_screen").fetchSemanticsNodes().size)
         assertFalse(viewModel.onboardingGateState.value.shouldShowOnboarding)
         assertTrue(viewModel.onboardingGateState.value.isResolved)
-        assertTrue(runBlocking { prefs.hasCompletedOnboarding.first() })
+        assertTrue(
+            "Expected persisted DataStore onboarding flag to become true for existing tracks install",
+            runBlocking { withTimeoutOrNull(5_000L) { prefs.hasCompletedOnboarding.first { it } } } == true
+        )
     }
 
     @Test
@@ -433,6 +439,9 @@ class OnboardingFlowTest {
         assertEquals(0, composeRule.onAllNodesWithTag("onboarding_screen").fetchSemanticsNodes().size)
         assertFalse(viewModel.onboardingGateState.value.shouldShowOnboarding)
         assertTrue(viewModel.onboardingGateState.value.isResolved)
-        assertTrue(runBlocking { prefs.hasCompletedOnboarding.first() })
+        assertTrue(
+            "Expected persisted DataStore onboarding flag to become true for existing folders install",
+            runBlocking { withTimeoutOrNull(5_000L) { prefs.hasCompletedOnboarding.first { it } } } == true
+        )
     }
 }

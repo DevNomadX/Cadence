@@ -289,12 +289,12 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
-        syncThemePrefs.edit()
-            .putBoolean(SYNC_KEY_ONBOARDING_COMPLETED, completed)
-            .apply()
         context.cadenceDataStore.edit { prefs ->
             prefs[Keys.ONBOARDING_COMPLETED] = completed
         }
+        syncThemePrefs.edit()
+            .putBoolean(SYNC_KEY_ONBOARDING_COMPLETED, completed)
+            .apply()
     }
 
     suspend fun completeOnboarding() {
