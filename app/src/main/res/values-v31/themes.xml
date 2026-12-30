@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyApplication" parent="Base.Theme.Cadence.Light">
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <!-- Android 12+ native splash screen (light mode) — no startup delay, zero duplicate layer-list logo -->
+    <style name="Theme.Cadence.Launch" parent="Theme.MyApplication">
+        <item name="android:windowSplashScreenBackground">@color/cadence_splash_bg_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_cadence_splash_logo</item>
+    </style>
+</resources>

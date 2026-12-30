@@ -297,6 +297,8 @@
     <string name="widget_description">Control playback and view album art from your home screen</string>
     <string name="widget_artwork_cd">Widget album artwork</string>
     <string name="widget_idle_subtitle">Tap to open library</string>
+    <string name="widget_preview_title">Midnight Harbour</string>
+    <string name="widget_preview_artist">Coastal Echoes</string>
     <string name="recap_save_image">Save Recap Image</string>
     <string name="recap_saving">Saving…</string>
     <string name="recap_saved_toast">Saved listening recap to Pictures/Cadence</string>

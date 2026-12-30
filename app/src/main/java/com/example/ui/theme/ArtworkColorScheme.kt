@@ -7,18 +7,21 @@ import android.util.LruCache
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import coil.size.Precision
 import coil.size.Size as CoilSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -446,10 +449,138 @@ fun rememberArtworkColorScheme(
     }
 }
 
+@Immutable
+data class MiniPlayerArtworkColors(
+    val containerTint: Color,
+    val borderColor: Color,
+    val progressColor: Color,
+    val progressTrackColor: Color,
+    val titleColor: Color,
+    val subtitleColor: Color,
+    val playButtonContainer: Color,
+    val playButtonContent: Color,
+    val accentWash: Color,
+    val isTinted: Boolean
+)
+
+/**
+ * Pure helper deriving subtle, high-contrast mini-player colors from an artwork [seedColor]
+ * by reusing [buildArtworkColorScheme]. When [seedColor] is null, returns exact theme defaults.
+ */
+fun buildMiniPlayerArtworkColors(
+    seedColor: Color?,
+    darkTheme: Boolean,
+    baseScheme: ColorScheme
+): MiniPlayerArtworkColors {
+    if (seedColor == null) {
+        return MiniPlayerArtworkColors(
+            containerTint = baseScheme.surfaceContainerHigh,
+            borderColor = baseScheme.outlineVariant,
+            progressColor = baseScheme.primary,
+            progressTrackColor = baseScheme.onSurface.copy(alpha = 0.12f),
+            titleColor = baseScheme.onSurface,
+            subtitleColor = baseScheme.onSurfaceVariant,
+            playButtonContainer = baseScheme.primary,
+            playButtonContent = baseScheme.onPrimary,
+            accentWash = baseScheme.primaryContainer,
+            isTinted = false
+        )
+    }
+
+    val derived = buildArtworkColorScheme(
+        seedColor = seedColor,
+        darkTheme = darkTheme,
+        fallbackScheme = baseScheme
+    )
+    val tintFraction = if (darkTheme) 0.24f else 0.20f
+    val containerTint = lerp(baseScheme.surfaceContainerHigh, derived.primaryContainer, tintFraction)
+    val borderColor = lerp(baseScheme.outlineVariant, derived.outline, if (darkTheme) 0.34f else 0.28f)
+    val titleColor = ensureReadableContrast(
+        preferred = derived.onSurface,
+        background = containerTint,
+        minRatio = MIN_TEXT_CONTRAST_RATIO
+    )
+    val subtitleColor = ensureReadableContrast(
+        preferred = derived.onSurfaceVariant,
+        background = containerTint,
+        minRatio = MIN_TEXT_CONTRAST_RATIO
+    )
+    val progressColor = ensureReadableContrast(
+        preferred = derived.primary,
+        background = containerTint,
+        minRatio = MIN_SUBTLE_CONTRAST_RATIO
+    )
+    val playButtonContainer = derived.primary
+    val playButtonContent = ensureReadableContrast(
+        preferred = derived.onPrimary,
+        background = playButtonContainer,
+        minRatio = MIN_TEXT_CONTRAST_RATIO
+    )
+    return MiniPlayerArtworkColors(
+        containerTint = containerTint,
+        borderColor = borderColor,
+        progressColor = progressColor,
+        progressTrackColor = titleColor.copy(alpha = 0.14f),
+        titleColor = titleColor,
+        subtitleColor = subtitleColor,
+        playButtonContainer = playButtonContainer,
+        playButtonContent = playButtonContent,
+        accentWash = derived.primaryContainer,
+        isTinted = true
+    )
+}
+
+/**
+ * Remembers subtle artwork-derived mini-player colors without main-thread decoding.
+ * Shares [dominantColorCache] with Now Playing and cancels stale requests on fast track skips.
+ */
+@Composable
+fun rememberMiniPlayerArtworkColors(
+    artworkUri: String?,
+    darkTheme: Boolean,
+    enabled: Boolean,
+    baseScheme: ColorScheme = MaterialTheme.colorScheme
+): MiniPlayerArtworkColors {
+    val context = LocalContext.current
+    var extractedSeed by remember(artworkUri, enabled) {
+        mutableStateOf(
+            if (enabled && !artworkUri.isNullOrBlank()) dominantColorCache.get(artworkUri) else null
+        )
+    }
+
+    LaunchedEffect(artworkUri, enabled, context) {
+        if (!enabled || artworkUri.isNullOrBlank()) {
+            extractedSeed = null
+            return@LaunchedEffect
+        }
+        val cached = dominantColorCache.get(artworkUri)
+        if (cached != null) {
+            extractedSeed = cached
+            return@LaunchedEffect
+        }
+        val color = withContext(Dispatchers.IO) {
+            extractDominantColorFromUri(context, artworkUri)
+        }
+        if (color != null) {
+            dominantColorCache.put(artworkUri, color)
+        }
+        extractedSeed = color
+    }
+
+    val seed = if (enabled) extractedSeed else null
+    return remember(seed, darkTheme, baseScheme) {
+        buildMiniPlayerArtworkColors(
+            seedColor = seed,
+            darkTheme = darkTheme,
+            baseScheme = baseScheme
+        )
+    }
+}
+
 private suspend fun extractDominantColorFromUri(
     context: Context,
     artworkPath: String
-): Color? = runCatching {
+): Color? = try {
     val data: Any = if (artworkPath.startsWith("content://") || artworkPath.startsWith("file://")) {
         artworkPath
     } else {
@@ -479,7 +610,11 @@ private suspend fun extractDominantColorFromUri(
         safeBitmap.recycle()
     }
     extractDominantColor(pixels)
-}.getOrNull()
+} catch (ce: CancellationException) {
+    throw ce
+} catch (_: Throwable) {
+    null
+}
 
 private fun relativeLuminance(color: Color): Float {
     val r = linearizeChannel(color.red)

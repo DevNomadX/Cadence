@@ -105,6 +105,8 @@ import com.example.ui.components.ImportSourcesSheetContent
 import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.cadenceAnimateItem
+import com.example.ui.components.rememberListItemAnimationsEnabled
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.LibraryDrillDown
 import com.example.ui.player.LibraryUiState
@@ -600,6 +602,7 @@ fun LibraryScreen(
                     .fillMaxWidth()
             ) {
             val albumGridColumns = resolveAlbumGridColumns(maxWidth.value)
+            val animateListItems = rememberListItemAnimationsEnabled()
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -658,7 +661,8 @@ fun LibraryScreen(
                                     track = track,
                                     enabled = !isSelectionMode,
                                     onPlayNext = onPlayNext,
-                                    onAddToQueue = onAddToQueue
+                                    onAddToQueue = onAddToQueue,
+                                    modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                 ) {
                                     LibraryTrackRow(
                                         track = track,
@@ -760,7 +764,8 @@ fun LibraryScreen(
                                     track = track,
                                     enabled = !isSelectionMode,
                                     onPlayNext = onPlayNext,
-                                    onAddToQueue = onAddToQueue
+                                    onAddToQueue = onAddToQueue,
+                                    modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                 ) {
                                     LibraryTrackRow(
                                         track = track,
@@ -866,7 +871,8 @@ fun LibraryScreen(
                                         track = track,
                                         enabled = !isSelectionMode,
                                         onPlayNext = onPlayNext,
-                                        onAddToQueue = onAddToQueue
+                                        onAddToQueue = onAddToQueue,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     ) {
                                         LibraryTrackRow(
                                             track = track,
@@ -988,7 +994,8 @@ fun LibraryScreen(
                                         onPlayPlaylist = onPlayPlaylist,
                                         onRenameClick = onRenamePlaylistClick,
                                         onDeletePlaylist = onDeletePlaylist,
-                                        onExportM3u = onExportPlaylistM3u
+                                        onExportM3u = onExportPlaylistM3u,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1028,7 +1035,8 @@ fun LibraryScreen(
                                         border = idleRowBorder,
                                         onOpenAlbum = { group ->
                                             onOpenDrillDown(LibraryDrillDown.Album(group.key))
-                                        }
+                                        },
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1067,7 +1075,8 @@ fun LibraryScreen(
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
-                                        onClick = onClick
+                                        onClick = onClick,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1147,7 +1156,8 @@ fun LibraryScreen(
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
-                                        onClick = onClick
+                                        onClick = onClick,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1186,7 +1196,8 @@ fun LibraryScreen(
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
-                                        onClick = onClick
+                                        onClick = onClick,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1225,7 +1236,8 @@ fun LibraryScreen(
                                         artworkShape = artworkShape,
                                         surfaceColor = idleRowColor,
                                         border = idleRowBorder,
-                                        onClick = onClick
+                                        onClick = onClick,
+                                        modifier = Modifier.cadenceAnimateItem(this, animateListItems)
                                     )
                                 }
                             }
@@ -1758,14 +1770,15 @@ private fun GroupCollectionRow(
     artworkShape: ExpressiveArtworkShape,
     surfaceColor: Color,
     border: BorderStroke,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         shape = GroupRowShape,
         color = surfaceColor,
         border = border,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
     ) {
@@ -1842,7 +1855,8 @@ private fun LanguageCollectionRow(
     artworkShape: ExpressiveArtworkShape,
     surfaceColor: Color,
     border: BorderStroke,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val artTracks = remember(item.sampleTracks) {
         item.sampleTracks.filter { it.artworkResId != null || !it.artworkPath.isNullOrBlank() }.take(4)
@@ -1852,7 +1866,7 @@ private fun LanguageCollectionRow(
         shape = GroupRowShape,
         color = surfaceColor,
         border = border,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("language_card_${item.language}")
@@ -2017,7 +2031,8 @@ private fun PlaylistRowCard(
     onPlayPlaylist: (Long, Boolean) -> Unit,
     onRenameClick: (PlaylistSummary) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
-    onExportM3u: ((PlaylistSummary) -> Unit)? = null
+    onExportM3u: ((PlaylistSummary) -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val openClick = remember(playlist.id, playlist.name, onOpenDrillDown) {
         { onOpenDrillDown(LibraryDrillDown.Playlist(playlist.id, playlist.name)) }
@@ -2032,7 +2047,7 @@ private fun PlaylistRowCard(
         shape = GroupRowShape,
         color = surfaceColor,
         border = border,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("playlist_card_${playlist.id}")

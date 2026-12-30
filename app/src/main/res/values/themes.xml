@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Base.Theme.Cadence.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorBackground">@color/cadence_splash_bg_light</item>
+        <item name="android:windowBackground">@color/cadence_splash_bg_light</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/cadence_splash_bg_light</item>
+        <item name="android:navigationBarColor">@color/cadence_legacy_nav_bar_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
 
-    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar" />
+    <style name="Base.Theme.Cadence.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorBackground">@color/cadence_splash_bg_dark</item>
+        <item name="android:windowBackground">@color/cadence_splash_bg_dark</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/cadence_splash_bg_dark</item>
+        <item name="android:navigationBarColor">@color/cadence_splash_bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
+
+    <!-- Light mode default (API 24-26): prevents dark flash on devices where DeviceDefault is dark -->
+    <style name="Theme.MyApplication" parent="Base.Theme.Cadence.Light" />
+
+    <!-- Branded starting window (API 24-30): zero artificial startup delay -->
+    <style name="Theme.Cadence.Launch" parent="Theme.MyApplication">
+        <item name="android:windowBackground">@drawable/splash_screen</item>
+    </style>
 </resources>

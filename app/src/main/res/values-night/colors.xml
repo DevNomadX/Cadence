@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cadence_splash_bg">@color/cadence_splash_bg_dark</color>
+    <color name="cadence_splash_icon">@color/cadence_splash_icon_dark</color>
+
+    <!-- Widget fallback colors matching BerryDarkScheme -->
+    <color name="widget_bg">#FF33272E</color>
+    <color name="widget_stroke">#73524249</color>
+    <color name="widget_title">#FFF0DFE6</color>
+    <color name="widget_subtitle">#FFD7C0C9</color>
+    <color name="widget_artwork_bg">#FF281D24</color>
+    <color name="widget_primary">#FFFFB0CE</color>
+    <color name="widget_on_primary">#FF620033</color>
+    <color name="widget_icon_secondary">#FFD7C0C9</color>
+</resources>

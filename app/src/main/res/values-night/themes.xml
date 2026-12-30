@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyApplication" parent="Base.Theme.Cadence.Dark" />
+
+    <style name="Theme.Cadence.Launch" parent="Theme.MyApplication">
+        <item name="android:windowBackground">@drawable/splash_screen</item>
+    </style>
+</resources>

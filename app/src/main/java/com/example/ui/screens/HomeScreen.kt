@@ -81,6 +81,7 @@ import com.example.playback.PlaybackProgress
 import com.example.ui.components.AudioPulseBars
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
+import com.example.ui.components.HomeLoadingPlaceholder
 import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.HomeUiState
@@ -392,11 +393,7 @@ fun HomeScreen(
     }
 
     if (!uiState.isInitialLibraryLoaded) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("home_loading_placeholder")
-        )
+        HomeLoadingPlaceholder(modifier = modifier)
         return
     }
 

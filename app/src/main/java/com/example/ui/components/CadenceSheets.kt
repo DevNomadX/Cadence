@@ -132,6 +132,9 @@ fun QueueSheetContent(
             }
         }
 
+        val animateQueueItems = rememberListItemAnimationsEnabled()
+        val queueItemKeys = remember(queueTracks) { buildStableQueueItemKeys(queueTracks) }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -141,7 +144,7 @@ fun QueueSheetContent(
         ) {
             itemsIndexed(
                 items = queueTracks,
-                key = { index, track -> "${track.id}_$index" },
+                key = { index, _ -> queueItemKeys[index] },
                 contentType = { _, _ -> "queue_track_row" }
             ) { index, track ->
                 val isCurrent = index == currentQueueIndex
@@ -154,6 +157,7 @@ fun QueueSheetContent(
                     shape = RoundedCornerShape(20.dp),
                     color = if (isCurrent) activeRowColor else idleRowColor,
                     modifier = Modifier
+                        .cadenceAnimateItem(this, animateQueueItems)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
                         .clickable(onClick = rowClick)

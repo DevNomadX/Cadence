@@ -167,6 +167,7 @@ import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
 import com.example.ui.theme.rememberArtworkColorScheme
+import com.example.ui.theme.rememberMiniPlayerArtworkColors
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -276,7 +277,13 @@ fun CadenceApp(
         }
     }
 
-    LaunchedEffect(nowPlaying.currentTrack?.id, nowPlaying.currentTrack?.artworkPath, nowPlaying.isPlaying) {
+    LaunchedEffect(
+        nowPlaying.currentTrack?.id,
+        nowPlaying.currentTrack?.artworkPath,
+        nowPlaying.isPlaying,
+        themePrefs.palette,
+        themePrefs.appearanceMode
+    ) {
         val track = nowPlaying.currentTrack
         CadencePlayerWidgetProvider.updateSnapshotAndRefresh(
             context = context,
@@ -684,6 +691,8 @@ fun CadenceApp(
                             onNext = onNextTrack,
                             onPrevious = onPreviousTrack,
                             progressFlow = viewModel.progressState,
+                            artworkColorsEnabled = themePrefs.artworkColorsEnabled,
+                            darkTheme = effectiveDark,
                             sharedArtworkModifier = miniSharedArtworkModifier,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
@@ -703,6 +712,8 @@ fun CadenceApp(
                                 onNext = onNextTrack,
                                 onPrevious = onPreviousTrack,
                                 progressFlow = viewModel.progressState,
+                                artworkColorsEnabled = themePrefs.artworkColorsEnabled,
+                                darkTheme = effectiveDark,
                                 sharedArtworkModifier = miniSharedArtworkModifier
                             )
                         }
@@ -1341,6 +1352,8 @@ internal fun FloatingBottomDockOverlay(
     onNext: () -> Unit,
     onPrevious: () -> Unit = {},
     progressFlow: StateFlow<PlaybackProgress>? = null,
+    artworkColorsEnabled: Boolean = false,
+    darkTheme: Boolean = false,
     sharedArtworkModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -1384,6 +1397,8 @@ internal fun FloatingBottomDockOverlay(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         progressFlow = progressFlow,
+                        artworkColorsEnabled = artworkColorsEnabled,
+                        darkTheme = darkTheme,
                         sharedArtworkModifier = sharedArtworkModifier
                     )
                 }
@@ -1403,6 +1418,8 @@ internal fun FloatingBottomDockOverlay(
                             onNext = onNext,
                             onPrevious = onPrevious,
                             progressFlow = progressFlow,
+                            artworkColorsEnabled = artworkColorsEnabled,
+                            darkTheme = darkTheme,
                             sharedArtworkModifier = sharedArtworkModifier
                         )
                     }
@@ -1433,6 +1450,8 @@ internal fun FloatingMiniPlayerPill(
     onNext: () -> Unit,
     onPrevious: () -> Unit = {},
     progressFlow: StateFlow<PlaybackProgress>? = null,
+    artworkColorsEnabled: Boolean = false,
+    darkTheme: Boolean = false,
     sharedArtworkModifier: Modifier = Modifier
 ) {
     val performanceMode = LocalPerformanceMode.current
@@ -1451,17 +1470,51 @@ internal fun FloatingMiniPlayerPill(
     val latestPerfMode by rememberUpdatedState(performanceMode)
 
     val bg = MaterialTheme.colorScheme.background
+    val baseScheme = MaterialTheme.colorScheme
+    val miniColors = rememberMiniPlayerArtworkColors(
+        artworkUri = track.artworkPath,
+        darkTheme = darkTheme,
+        enabled = artworkColorsEnabled,
+        baseScheme = baseScheme
+    )
     val blurMode = resolveBlurRenderMode(
         blurEnabled = LocalBlurEffectsEnabled.current,
         performanceMode = performanceMode
     )
-    val pillBg = resolveFrostedSurfaceColor(
-        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+    val targetPillBg = resolveFrostedSurfaceColor(
+        surfaceTint = miniColors.containerTint,
         background = bg,
         mode = blurMode,
         defaultOpaqueAlpha = 0.96f
     )
-    val pillBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.85f)
+    val targetPillBorder = miniColors.borderColor.opaqueOver(bg, 0.85f)
+    val pillBg = if (performanceMode || !artworkColorsEnabled) {
+        targetPillBg
+    } else {
+        animateColorAsState(
+            targetValue = targetPillBg,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "mini_player_tint_bg"
+        ).value
+    }
+    val pillBorder = if (performanceMode || !artworkColorsEnabled) {
+        targetPillBorder
+    } else {
+        animateColorAsState(
+            targetValue = targetPillBorder,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "mini_player_tint_border"
+        ).value
+    }
+    val resolvedProgressColor = if (performanceMode || !artworkColorsEnabled) {
+        miniColors.progressColor
+    } else {
+        animateColorAsState(
+            targetValue = miniColors.progressColor,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "mini_player_progress_color"
+        ).value
+    }
 
     Surface(
         onClick = onExpand,
@@ -1479,6 +1532,8 @@ internal fun FloatingMiniPlayerPill(
             FrostedBlurBackingLayer(
                 shape = CircleShape,
                 mode = blurMode,
+                tintColor = miniColors.containerTint,
+                accentColor = miniColors.accentWash,
                 modifier = Modifier.matchParentSize()
             )
             Row(
@@ -1619,14 +1674,14 @@ internal fun FloatingMiniPlayerPill(
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = miniColors.titleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = miniColors.subtitleColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1638,8 +1693,8 @@ internal fun FloatingMiniPlayerPill(
                         .size(48.dp)
                         .testTag("mini_play_pause_button"),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = miniColors.playButtonContainer,
+                        contentColor = miniColors.playButtonContent
                     )
                 ) {
                     Icon(
@@ -1659,7 +1714,7 @@ internal fun FloatingMiniPlayerPill(
                     Icon(
                         imageVector = CadenceIcons.SkipNext,
                         contentDescription = stringResource(R.string.action_next),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = miniColors.subtitleColor
                     )
                 }
             }
@@ -1668,6 +1723,8 @@ internal fun FloatingMiniPlayerPill(
                 MiniPlayerProgressIndicator(
                     progressFlow = progressFlow,
                     fallbackDurationMs = track.durationMs,
+                    activeColor = resolvedProgressColor,
+                    trackColor = miniColors.progressTrackColor,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -1687,11 +1744,11 @@ internal fun FloatingMiniPlayerPill(
 private fun MiniPlayerProgressIndicator(
     progressFlow: StateFlow<PlaybackProgress>,
     fallbackDurationMs: Long,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
     modifier: Modifier = Modifier
 ) {
     val progressState = progressFlow.collectAsStateWithLifecycle()
-    val activeColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
 
     Canvas(modifier = modifier.testTag("mini_player_progress_bar")) {
         val progress = progressState.value

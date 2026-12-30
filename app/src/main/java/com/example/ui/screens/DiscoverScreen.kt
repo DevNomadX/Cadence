@@ -66,6 +66,7 @@ import com.example.data.intelligence.DiscoverSection
 import com.example.data.intelligence.DiscoverTuneConfig
 import com.example.data.toStableMap
 import com.example.ui.components.AudioPulseBars
+import com.example.ui.components.DiscoverLoadingPlaceholder
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.FastListThumbnailShape
@@ -135,11 +136,7 @@ fun DiscoverScreen(
     val activeTrackSurface = MaterialTheme.colorScheme.primaryContainer.opaqueOver(bg, 0.80f)
 
     if (!uiState.isInitialLibraryLoaded) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("discover_loading_placeholder")
-        )
+        DiscoverLoadingPlaceholder(modifier = modifier)
         return
     }
 

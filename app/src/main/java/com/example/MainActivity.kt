@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         val startupTheme = PreferencesRepository.readStartupThemeSnapshot(this)
         val darkTheme = startupTheme.appearanceMode.resolveIsDark(resources.configuration)
 
+        setTheme(R.style.Theme_MyApplication)
         AppCompatDelegate.setDefaultNightMode(startupTheme.appearanceMode.toAppCompatNightMode())
         syncPlatformNightMode(startupTheme.appearanceMode)
 

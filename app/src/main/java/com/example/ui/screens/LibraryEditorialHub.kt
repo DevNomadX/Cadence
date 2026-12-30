@@ -70,6 +70,8 @@ import com.example.data.LibrarySortOrder
 import com.example.data.PlaylistSummary
 import com.example.data.StableList
 import com.example.data.TrackGroup
+import com.example.ui.components.cadenceAnimateItem
+import com.example.ui.components.rememberListItemAnimationsEnabled
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.LibraryDrillDown
 import com.example.ui.theme.DisplayFontFamily
@@ -1000,6 +1002,7 @@ internal fun LibrarySearchCollectionsStrip(
             color = colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
+        val animateChips = rememberListItemAnimationsEnabled()
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1018,7 +1021,9 @@ internal fun LibrarySearchCollectionsStrip(
                     shape = SearchCollectionPillShape,
                     color = chipSurface,
                     border = chipBorder,
-                    modifier = Modifier.testTag("library_search_collection_${chip.key}")
+                    modifier = Modifier
+                        .cadenceAnimateItem(this, animateChips)
+                        .testTag("library_search_collection_${chip.key}")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

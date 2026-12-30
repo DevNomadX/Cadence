@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cadence Berry Velvet light & dark brand launch palette -->
+    <color name="cadence_splash_bg_light">#FFFFF7FA</color>
+    <color name="cadence_splash_bg_dark">#FF191016</color>
+    <color name="cadence_splash_icon_light">#FFA0245D</color>
+    <color name="cadence_splash_icon_dark">#FFFFB0CE</color>
+
+    <!-- Readable nav bar background on API 24–26 where windowLightNavigationBar is unavailable -->
+    <color name="cadence_legacy_nav_bar_light">#FF22181D</color>
+
+    <!-- Day/night resolved aliases (overridden in values-night/colors.xml) -->
+    <color name="cadence_splash_bg">@color/cadence_splash_bg_light</color>
+    <color name="cadence_splash_icon">@color/cadence_splash_icon_light</color>
+
+    <!-- Widget fallback colors matching BerryLightScheme -->
+    <color name="widget_bg">#FFF3E2E9</color>
+    <color name="widget_stroke">#B3D7C0C9</color>
+    <color name="widget_title">#FF22181D</color>
+    <color name="widget_subtitle">#FF524249</color>
+    <color name="widget_artwork_bg">#FFF9E8EF</color>
+    <color name="widget_primary">#FFA0245D</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_icon_secondary">#FF524249</color>
+</resources>
