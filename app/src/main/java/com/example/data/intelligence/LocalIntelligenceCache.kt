@@ -193,7 +193,9 @@ object TrackIntelligenceCache {
         h = mix(h, t.skipCount.toLong())
         h = mix(h, t.lastPlayedAt)
         h = mix(h, if (t.isFavorite) 1L else 0L)
-        h = mix(h, t.bpm.toLong())
+        h = mix(h, t.resolvedBpm.toLong())
+        h = mix(h, t.loudness.toRawBits().toLong())
+        h = mix(h, t.brightness.toRawBits().toLong())
         h = mix(h, t.genre.hashCode().toLong())
         h = mix(h, t.title.hashCode().toLong())
         h = mix(h, t.artworkColorArgb.toLong())
@@ -249,7 +251,7 @@ object TrackIntelligenceCache {
                 hasHistory = true
             }
 
-            val effectiveBpm = engine.effectiveBpmFor(t).coerceIn(45, 200)
+            val effectiveBpm = engine.effectiveBpmFor(t)
             val energy = engine.energyLevelFor(effectiveBpm)
             val rawVec = engine.moodVectorFor(t)
             val normalizedVec = normalizeMoodVector(rawVec)
@@ -440,7 +442,8 @@ object RoutineMixCurator {
         maxTracksPerMix: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
         engine: MusicIntelligenceEngine = MusicIntelligenceEngine(),
         signals: List<PlaybackSignal> = emptyList(),
-        shuffleNonce: Int = 0
+        shuffleNonce: Int = 0,
+        historyProfile: ListeningHistoryProfile? = null
     ): StableList<RoutineMix> {
         val clean = libraryTracks
             .filter { it.id.isNotBlank() }
@@ -455,7 +458,8 @@ object RoutineMixCurator {
             localHourOfDay = localHourOfDay,
             dayOfWeek = dayOfWeek,
             maxTracksPerMix = maxTracksPerMix.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
-            shuffleNonce = shuffleNonce
+            shuffleNonce = shuffleNonce,
+            historyProfile = historyProfile
         )
     }
 }

@@ -97,9 +97,9 @@ fun NowPlayingBlurredArtworkBackdrop(
     val scrimBrush = remember(background) {
         Brush.verticalGradient(
             colors = listOf(
-                background.copy(alpha = 0.56f),
-                background.copy(alpha = 0.68f),
-                background.copy(alpha = 0.88f)
+                background.copy(alpha = 0.60f),
+                background.copy(alpha = 0.72f),
+                background.copy(alpha = 0.86f)
             )
         )
     }
@@ -167,8 +167,8 @@ fun FrostedBlurBackingLayer(
     if (mode == BlurRenderMode.NONE) return
 
     val frostedBrush = remember(tintColor, accentColor, mode) {
-        val accentAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.30f else 0.16f
-        val tintAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.68f else 0.88f
+        val accentAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.22f else 0.14f
+        val tintAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.86f else 0.92f
         Brush.linearGradient(
             colors = listOf(
                 accentColor.copy(alpha = accentAlpha),
@@ -177,16 +177,9 @@ fun FrostedBlurBackingLayer(
         )
     }
 
-    val blurModifier = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) {
-        Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-    } else {
-        Modifier
-    }
-
     Box(
         modifier = modifier
             .clip(shape)
-            .then(blurModifier)
             .background(frostedBrush)
     )
 }
@@ -207,7 +200,7 @@ fun rememberBlurredSheetContainerColor(
         when (mode) {
             BlurRenderMode.NONE -> baseColor
             BlurRenderMode.TINT_FALLBACK -> baseColor.copy(alpha = 0.94f)
-            BlurRenderMode.RENDER_EFFECT_BLUR -> baseColor.copy(alpha = 0.86f)
+            BlurRenderMode.RENDER_EFFECT_BLUR -> baseColor.copy(alpha = 0.96f)
         }
     }
 }

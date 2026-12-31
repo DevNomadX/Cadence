@@ -632,7 +632,12 @@ class LocalLibraryScanner(
                     dedupeKey = dedupeKey,
                     moodTags = SmartMoodTag.encode(fastTags),
                     artworkColorArgb = existing?.artworkColorArgb ?: 0,
-                    language = detectedLanguage
+                    language = detectedLanguage,
+                    estimatedBpm = existing?.estimatedBpm ?: 0,
+                    bpmConfidence = existing?.bpmConfidence ?: 0f,
+                    loudness = existing?.loudness ?: -1f,
+                    brightness = existing?.brightness ?: -1f,
+                    analysisVersion = existing?.analysisVersion ?: 0
                 )
                 val affinity = LocalMoodAndAffinityEngine.computeLocalAffinity(baseEntity.toDomain()).score
                 knownDedupeKeys += dedupeKey
@@ -731,7 +736,12 @@ class LocalLibraryScanner(
             dedupeKey = TrackEntity.buildDedupeKey(meta.title, meta.artist, meta.durationMs),
             moodTags = SmartMoodTag.encode(tags),
             artworkColorArgb = cachedArt?.dominantColorArgb ?: existing?.artworkColorArgb ?: 0,
-            language = detectedLanguage
+            language = detectedLanguage,
+            estimatedBpm = existing?.estimatedBpm ?: 0,
+            bpmConfidence = existing?.bpmConfidence ?: 0f,
+            loudness = existing?.loudness ?: -1f,
+            brightness = existing?.brightness ?: -1f,
+            analysisVersion = existing?.analysisVersion ?: 0
         )
         val affinity = LocalMoodAndAffinityEngine.computeLocalAffinity(baseEntity.toDomain()).score
         return baseEntity.copy(affinityScore = affinity)
@@ -786,7 +796,7 @@ class LocalLibraryScanner(
                     val stillReadable = runCatching {
                         context.contentResolver.openAssetFileDescriptor(Uri.parse(uriStr), "r")?.use { true } ?: false
                     }.getOrDefault(false)
-                    if (!stillReadable || (pruneOutOfScope && !scanAllFolders)) {
+                    if (!stillReadable) {
                         idsToPrune += entity.id
                         continue
                     }

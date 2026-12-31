@@ -3,6 +3,7 @@ package com.example.ui.theme
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -599,7 +600,10 @@ private suspend fun extractDominantColorFromUri(
     if (result !is SuccessResult) return null
     val drawable = result.drawable as? BitmapDrawable ?: return null
     val bitmap = drawable.bitmap ?: return null
-    val safeBitmap = if (bitmap.config == Bitmap.Config.HARDWARE) {
+    val safeBitmap = if (
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        bitmap.config == Bitmap.Config.HARDWARE
+    ) {
         bitmap.copy(Bitmap.Config.ARGB_8888, false)
     } else {
         bitmap

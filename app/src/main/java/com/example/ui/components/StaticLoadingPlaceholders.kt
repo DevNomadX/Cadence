@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -32,14 +31,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
 
-private val PlaceholderHeroShape = RoundedCornerShape(28.dp)
-private val PlaceholderCardShape = RoundedCornerShape(24.dp)
-private val PlaceholderBentoShape = RoundedCornerShape(22.dp)
-private val PlaceholderArtShape = RoundedCornerShape(18.dp)
-private val PlaceholderTileShape = RoundedCornerShape(20.dp)
-private val PlaceholderBarShape = RoundedCornerShape(6.dp)
+private val PlaceholderHeroShape = CadenceShapes.cardLarge
+private val PlaceholderCardShape = CadenceShapes.cardMedium
+private val PlaceholderBentoShape = CadenceShapes.card
+private val PlaceholderArtShape = CadenceShapes.medium
+private val PlaceholderTileShape = CadenceShapes.cardCompact
+private val PlaceholderBarShape = CadenceShapes.micro
 
 @Composable
 private fun StaticBar(
@@ -246,7 +246,7 @@ fun HomeLoadingPlaceholder(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
+                                            .clip(CadenceShapes.small)
                                             .background(blockColor)
                                     )
                                     Column(
@@ -367,7 +367,7 @@ fun DiscoverLoadingPlaceholder(
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(CadenceShapes.small)
                                         .background(blockColor)
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

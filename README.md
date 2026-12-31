@@ -146,7 +146,7 @@ Output: `app/build/outputs/apk/release/app-release.apk`
 
 | | |
 | --- | --- |
-| **Version** | `1.0.0` |
+| **Version** | `1.5.0` |
 | **Minimum Android** | Android 7.0 Nougat (API 24) |
 | **Target / Compile SDK** | Android API 36 |
 | **Language & UI** | Kotlin, Jetpack Compose, Material 3 |

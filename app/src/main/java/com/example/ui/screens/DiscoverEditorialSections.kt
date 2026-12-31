@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
@@ -37,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.FourPointStarShape
@@ -84,13 +88,10 @@ import java.util.Locale
 
 // Cached shapes for zero per-frame allocations on low-end GPUs
 private val RoutineCardShape = CadenceShapes.cardLarge
-private val RoutineArtShape = RoundedCornerShape(18.dp)
-private val MoodTileShape = RoundedCornerShape(24.dp)
-private val DailyMixCardShape = RoundedCornerShape(26.dp)
-private val DailyMixArtShape = RoundedCornerShape(20.dp)
-private val SmartMixCardShape = RoundedCornerShape(22.dp)
-private val SmartMixArtShape = RoundedCornerShape(14.dp)
-private val InsightTileShape = RoundedCornerShape(22.dp)
+private val RoutineArtShape = CadenceShapes.medium
+private val DailyMixCardShape = CadenceShapes.cardLarge
+private val DailyMixArtShape = CadenceShapes.cardCompact
+private val InsightTileShape = CadenceShapes.card
 
 private val ExpressiveCloverBadge = SoftCloverShape(amplitudeFraction = 0.115f)
 private val ExpressiveStarBadge = FourPointStarShape(indentationFraction = 0.20f)
@@ -295,7 +296,7 @@ private fun DiscoverForThisMomentCard(
         color = cardColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier
-            .width(312.dp)
+            .width(296.dp)
             .testTag("discover_routine_card_${mix.type.id}")
     ) {
         Column(
@@ -355,9 +356,10 @@ private fun DiscoverForThisMomentCard(
 
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onInspectTuneMix)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .clickable(role = Role.Button, onClick = onInspectTuneMix)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                         .testTag("discover_routine_count_${mix.type.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
@@ -525,19 +527,6 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val high = colorScheme.surfaceContainerHigh
-    val lateNightSurface = remember(colorScheme.secondaryContainer, high) {
-        colorScheme.secondaryContainer.opaqueOver(high, 0.38f)
-    }
-    val acousticSurface = remember(colorScheme.tertiaryContainer, high) {
-        colorScheme.tertiaryContainer.opaqueOver(high, 0.38f)
-    }
-    val soulfulSurface = remember(colorScheme.primaryContainer, high) {
-        colorScheme.primaryContainer.opaqueOver(high, 0.34f)
-    }
-    val upbeatSurface = remember(colorScheme.surfaceContainerHighest, high) {
-        colorScheme.surfaceContainerHighest.opaqueOver(high, 0.84f)
-    }
     val pillBg = remember(colorScheme.surfaceContainerHigh, colorScheme.background) {
         colorScheme.surfaceContainerHigh.opaqueOver(colorScheme.background, 0.94f)
     }
@@ -588,7 +577,7 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
                     color = pillBg,
                     contentColor = colorScheme.onSurfaceVariant,
                     border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                 Row(
                     modifier = Modifier.padding(start = 12.dp, end = 8.dp),
@@ -633,108 +622,6 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
                     colorScheme = colorScheme,
                     testTag = "discover_mood_card_${playlist.mood.id}",
                     onClick = onClick
-                )
-            }
-        }
-    }
-}
-
-private data class MoodTileVisuals(
-    val surface: Color,
-    val badgeBg: Color,
-    val badgeTint: Color,
-    val icon: ImageVector,
-    val shape: Shape
-)
-
-@Composable
-private fun DiscoverMoodTileCard(
-    playlist: MoodSmartPlaylist,
-    visuals: MoodTileVisuals,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val countLabel = if (playlist.totalMatchCount == 1) {
-        stringResource(R.string.discover_mood_track_count_singular, playlist.totalMatchCount)
-    } else {
-        stringResource(R.string.discover_mood_track_count_plural, playlist.totalMatchCount)
-    }
-    val playDescription = stringResource(R.string.discover_mood_play_cd, playlist.title)
-    val playChipBg = remember(colorScheme.surface, visuals.surface) {
-        colorScheme.surface.opaqueOver(visuals.surface, 0.42f)
-    }
-
-    Surface(
-        shape = MoodTileShape,
-        color = visuals.surface,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
-        modifier = Modifier
-            .size(132.dp)
-            .clip(MoodTileShape)
-            .clickable(onClickLabel = playDescription, onClick = onClick)
-            .testTag("discover_mood_card_${playlist.mood.id}")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = visuals.shape,
-                    color = visuals.badgeBg,
-                    contentColor = visuals.badgeTint,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = visuals.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = playChipBg,
-                    contentColor = colorScheme.onSurface,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = playDescription,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = playlist.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = countLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -821,7 +708,7 @@ internal fun DiscoverMadeForYouSection(
                     shape = CircleShape,
                     color = colorScheme.primary,
                     contentColor = colorScheme.onPrimary,
-                    modifier = Modifier.height(34.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                 ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -982,7 +869,7 @@ internal fun DiscoverMadeForYouSection(
                                 color = tuneBtnBg,
                                 contentColor = if (tuneConfig.isCustomized) colorScheme.onPrimary else colorScheme.onSurface,
                                 border = if (tuneConfig.isCustomized) null else BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
-                                modifier = Modifier.height(34.dp)
+                                modifier = Modifier.heightIn(min = 36.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -1002,8 +889,7 @@ internal fun DiscoverMadeForYouSection(
                                             stringResource(R.string.discover_tune_mix)
                                         },
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        maxLines = 1,
-                                        softWrap = false,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1023,7 +909,7 @@ internal fun DiscoverMadeForYouSection(
                                     shape = CircleShape,
                                     color = colorScheme.surfaceContainerHigh,
                                     contentColor = colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -1039,86 +925,6 @@ internal fun DiscoverMadeForYouSection(
                 }
             }
         }
-    }
-}
-
-// --- Section 4: Smart Mix (Wide Compact Mix Cards) ---
-
-@Immutable
-internal data class SmartMixCardItem(
-    val id: String,
-    val title: String,
-    val moodTagsLine: String,
-    val coverTrack: Track,
-    val tracks: StableList<Track>
-)
-
-internal fun buildSmartMixCards(
-    smartSection: DiscoverSection,
-    moodPlaylists: List<MoodSmartPlaylist>,
-    routineMixes: List<RoutineMix>
-): List<SmartMixCardItem> {
-    val cards = mutableListOf<SmartMixCardItem>()
-    val leadTrack = smartSection.tracks.firstOrNull()
-    if (leadTrack != null) {
-        cards += SmartMixCardItem(
-            id = "primary_smart",
-            title = deriveSmartMixTitle(smartSection),
-            moodTagsLine = deriveThreeMoodTags(smartSection.tracks),
-            coverTrack = leadTrack,
-            tracks = smartSection.tracks
-        )
-    }
-
-    // Add up to 2 complementary compact mixes from live mood playlists or routines
-    moodPlaylists.forEach { mood ->
-        if (cards.size < 3 && mood.tracks.isNotEmpty()) {
-            val cover = mood.tracks.first()
-            val title = when (mood.mood) {
-                SmartMoodTag.LATE_NIGHT -> "Evening Vibes"
-                SmartMoodTag.ACOUSTIC -> "Acoustic Unwind"
-                SmartMoodTag.SOULFUL -> "Warm Soul Mix"
-                SmartMoodTag.UPBEAT -> "Energy Boost Mix"
-                SmartMoodTag.LOSSLESS_HIFI -> "Hi-Fi Studio Mix"
-            }
-            if (cards.none { it.title.equals(title, ignoreCase = true) }) {
-                cards += SmartMixCardItem(
-                    id = "mood_${mood.mood.id}",
-                    title = title,
-                    moodTagsLine = deriveThreeMoodTags(mood.tracks, fallbackMood = mood.mood),
-                    coverTrack = cover,
-                    tracks = mood.tracks
-                )
-            }
-        }
-    }
-
-    if (cards.size < 2) {
-        routineMixes.drop(1).forEach { routine ->
-            if (cards.size < 3 && routine.tracks.isNotEmpty()) {
-                val cover = routine.tracks.first()
-                if (cards.none { it.title.equals(routine.title, ignoreCase = true) }) {
-                    cards += SmartMixCardItem(
-                        id = "routine_${routine.type.id}",
-                        title = routine.title,
-                        moodTagsLine = deriveThreeMoodTags(routine.tracks),
-                        coverTrack = cover,
-                        tracks = routine.tracks
-                    )
-                }
-            }
-        }
-    }
-
-    return cards
-}
-
-private fun deriveSmartMixTitle(section: DiscoverSection): String {
-    val cleanTitle = section.title.trim()
-    return if (cleanTitle.equals("Smart Mix", ignoreCase = true) || cleanTitle.isEmpty()) {
-        "Chill Focus Mix"
-    } else {
-        cleanTitle
     }
 }
 
@@ -1192,235 +998,6 @@ internal fun deriveThreeMoodTags(
     return tags.take(3).joinToString(" · ")
 }
 
-@Composable
-internal fun DiscoverSmartMixEditorialSection(
-    section: DiscoverSection,
-    moodPlaylists: List<MoodSmartPlaylist>,
-    routineMixes: List<RoutineMix>,
-    artworkShape: ExpressiveArtworkShape,
-    onPlayAll: () -> Unit,
-    onPlayMixCard: (StableList<Track>) -> Unit,
-    onTuneSmartMix: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val high = colorScheme.surfaceContainerHigh
-    val cardColor = remember(colorScheme.secondaryContainer, high) {
-        colorScheme.secondaryContainer.opaqueOver(high, 0.24f)
-    }
-    val playBtnBg = remember(colorScheme.primary, cardColor) {
-        colorScheme.primary.opaqueOver(cardColor, 0.16f)
-    }
-    val tuneChipBg = remember(colorScheme.surfaceContainerHigh, colorScheme.background) {
-        colorScheme.surfaceContainerHigh.opaqueOver(colorScheme.background, 0.94f)
-    }
-    val mixCards = remember(section, moodPlaylists, routineMixes) {
-        buildSmartMixCards(section, moodPlaylists, routineMixes)
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("discover_section_${section.category.id}"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = CadenceIcons.GraphicEq,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = stringResource(R.string.discover_smart_mix_title),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = colorScheme.onBackground,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("discover_smart_mix_header")
-            )
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onTuneSmartMix)
-                    .testTag("discover_tune_smart_mix_button")
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = tuneChipBg,
-                    contentColor = colorScheme.onSurface,
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = CadenceIcons.Tune,
-                            contentDescription = stringResource(R.string.discover_tune_mix),
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.discover_tune_short),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = section.tracks.isNotEmpty(), role = Role.Button, onClick = onPlayAll)
-                    .testTag("discover_play_all_${section.category.id}")
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.primary,
-                    contentColor = colorScheme.onPrimary,
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.action_play_all),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-        }
-
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("discover_smart_mix_row")
-        ) {
-            itemsIndexed(
-                items = mixCards,
-                key = { _, item -> "smart_mix_card_${item.id}" },
-                contentType = { _, _ -> "smart_mix_compact_card" }
-            ) { index, item ->
-                val onPlayItem = remember(item.tracks, onPlayMixCard) {
-                    { onPlayMixCard(item.tracks) }
-                }
-                Surface(
-                    shape = SmartMixCardShape,
-                    color = cardColor,
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                    modifier = Modifier
-                        .width(250.dp)
-                        .clip(SmartMixCardShape)
-                        .clickable(onClick = onPlayItem)
-                        .testTag("discover_smart_mix_card_$index")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        ExpressiveArtworkFrame(
-                            track = item.coverTrack,
-                            artworkShape = artworkShape,
-                            isPlaying = false,
-                            animateScale = false,
-                            decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                            shapeOverride = SmartMixArtShape,
-                            showHairlineBorder = true,
-                            modifier = Modifier.size(56.dp)
-                        )
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontFamily = DisplayFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = item.moodTagsLine,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onPlayItem)
-                                .testTag("discover_smart_mix_play_$index")
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = playBtnBg,
-                                contentColor = colorScheme.primary,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = stringResource(R.string.action_play),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // --- Section 5: Listening Insights (2×2 Real-Data Bento Grid) ---
 
 @Composable
@@ -1483,11 +1060,16 @@ internal fun DiscoverListeningInsightsSection(
                     .weight(1f)
                     .testTag("discover_listening_insights_header")
             )
+            val expandInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onExpandInsights)
+                    .clickable(
+                        interactionSource = expandInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onExpandInsights
+                    )
                     .testTag("discover_insights_expand_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -1496,7 +1078,10 @@ internal fun DiscoverListeningInsightsSection(
                     color = chevronBg,
                     contentColor = colorScheme.onSurfaceVariant,
                     border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .indication(expandInteraction, ripple())
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1515,10 +1100,11 @@ internal fun DiscoverListeningInsightsSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 EditorialInsightBentoTile(
-                    label = "Top Mood",
-                    value = insights.topMood.ifBlank { "Balanced" },
-                    subvalue = insights.topGenre.ifBlank { "Local library" },
+                    label = stringResource(R.string.insight_top_mood),
+                    value = insights.topMood.ifBlank { stringResource(R.string.insight_balanced) },
+                    subvalue = insights.topGenre.ifBlank { stringResource(R.string.insight_local_library) },
                     tileSurface = moodTileSurface,
+                    onClick = onExpandInsights,
                     leadingBadge = {
                         Icon(
                             imageVector = CadenceIcons.TrendingUp,
@@ -1532,14 +1118,15 @@ internal fun DiscoverListeningInsightsSection(
                         .testTag("insight_top_mood")
                 )
                 EditorialInsightBentoTile(
-                    label = "Top Artist",
-                    value = insights.topArtist.ifBlank { "Various" },
+                    label = stringResource(R.string.insight_top_artist),
+                    value = insights.topArtist.ifBlank { stringResource(R.string.insight_various) },
                     subvalue = if (insights.completedPlaysTotal == 1) {
-                        "1 full listen"
+                        stringResource(R.string.insight_full_listen_singular)
                     } else {
-                        "${insights.completedPlaysTotal} full listens"
+                        stringResource(R.string.insight_full_listen_plural, insights.completedPlaysTotal)
                     },
                     tileSurface = artistTileSurface,
+                    onClick = onExpandInsights,
                     leadingBadge = {
                         Icon(
                             imageVector = Icons.Rounded.Person,
@@ -1558,14 +1145,15 @@ internal fun DiscoverListeningInsightsSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 EditorialInsightBentoTile(
-                    label = "Listening Time",
+                    label = stringResource(R.string.insight_listening_time),
                     value = totalListeningFormatted,
                     subvalue = if (insights.totalTrackCount == 1) {
-                        "1 track"
+                        stringResource(R.string.home_count_tracks_singular, insights.totalTrackCount)
                     } else {
-                        "${insights.totalTrackCount} tracks"
+                        stringResource(R.string.home_count_tracks_plural, insights.totalTrackCount)
                     },
                     tileSurface = timeTileSurface,
+                    onClick = onExpandInsights,
                     leadingBadge = {
                         Icon(
                             imageVector = CadenceIcons.Schedule,
@@ -1579,14 +1167,15 @@ internal fun DiscoverListeningInsightsSection(
                         .testTag("insight_listening_time")
                 )
                 EditorialInsightBentoTile(
-                    label = "Hi-Fi Library",
+                    label = stringResource(R.string.insight_hifi_library),
                     value = "${insights.hiFiPercentage}%",
                     subvalue = if (insights.totalTrackCount == 0) {
-                        "No tracks yet"
+                        stringResource(R.string.insight_no_tracks_yet)
                     } else {
-                        "${insights.hiFiTrackCount}/${insights.totalTrackCount} lossless"
+                        stringResource(R.string.insight_lossless_ratio, insights.hiFiTrackCount, insights.totalTrackCount)
                     },
                     tileSurface = hifiTileSurface,
+                    onClick = onExpandInsights,
                     leadingBadge = {
                         Surface(
                             shape = CircleShape,
@@ -1596,9 +1185,7 @@ internal fun DiscoverListeningInsightsSection(
                             Text(
                                 text = stringResource(R.string.badge_hifi_short),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp
+                                    fontWeight = FontWeight.Bold
                                 ),
                                 maxLines = 1,
                                 softWrap = false,
@@ -1621,6 +1208,7 @@ private fun EditorialInsightBentoTile(
     value: String,
     subvalue: String,
     tileSurface: Color,
+    onClick: () -> Unit,
     leadingBadge: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1630,6 +1218,8 @@ private fun EditorialInsightBentoTile(
         color = tileSurface,
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f)),
         modifier = modifier
+            .clip(InsightTileShape)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
         Column(
             modifier = Modifier
@@ -1736,13 +1326,13 @@ internal fun ListeningInsightsDetailSheetContent(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                InsightDetailRow("Top Mood", insights.topMood.ifBlank { "Balanced" })
-                InsightDetailRow("Top Genre", insights.topGenre.ifBlank { "Local library" })
-                InsightDetailRow("Top Artist", insights.topArtist.ifBlank { "Various" })
-                InsightDetailRow("Listening Time", totalListeningFormatted)
-                InsightDetailRow("Completed Plays", "${insights.completedPlaysTotal}")
+                InsightDetailRow(stringResource(R.string.insight_top_mood), insights.topMood.ifBlank { stringResource(R.string.insight_balanced) })
+                InsightDetailRow(stringResource(R.string.insight_top_genre), insights.topGenre.ifBlank { stringResource(R.string.insight_local_library) })
+                InsightDetailRow(stringResource(R.string.insight_top_artist), insights.topArtist.ifBlank { stringResource(R.string.insight_various) })
+                InsightDetailRow(stringResource(R.string.insight_listening_time), totalListeningFormatted)
+                InsightDetailRow(stringResource(R.string.insight_completed_plays), "${insights.completedPlaysTotal}")
                 InsightDetailRow(
-                    "Lossless & Hi-Fi",
+                    stringResource(R.string.insight_lossless_hifi),
                     "${insights.hiFiTrackCount}/${insights.totalTrackCount} (${insights.hiFiPercentage}%)"
                 )
             }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,7 +88,7 @@ internal fun OnboardingAppearanceStep(
         modifier = modifier
             .fillMaxSize()
             .testTag("onboarding_step_2"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "step2_header", contentType = "header") {
@@ -101,8 +103,7 @@ internal fun OnboardingAppearanceStep(
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onBackground,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -112,8 +113,7 @@ internal fun OnboardingAppearanceStep(
                     text = stringResource(R.string.onboarding_step2_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -140,13 +140,19 @@ internal fun OnboardingAppearanceStep(
                         val onPick = remember(palette, onSelectPalette) {
                             { onSelectPalette(palette) }
                         }
-                        val isDynamic = palette == ExpressivePalette.DYNAMIC
+                        val previewScheme = remember(palette, effectiveDark, context, systemPreviewScheme) {
+                            if (palette == ExpressivePalette.DYNAMIC) {
+                                systemPreviewScheme
+                            } else {
+                                resolveCadenceColorScheme(palette, effectiveDark, context)
+                            }
+                        }
                         OnboardingPaletteCard(
                             palette = palette,
                             selected = themePrefs.palette == palette,
-                            swatchPrimary = if (isDynamic) systemPreviewScheme.primary else palette.previewPrimary,
-                            swatchSecondary = if (isDynamic) systemPreviewScheme.secondary else palette.previewSecondary,
-                            swatchTertiary = if (isDynamic) systemPreviewScheme.tertiary else palette.previewTertiary,
+                            swatchPrimary = previewScheme.primary,
+                            swatchSecondary = previewScheme.secondary,
+                            swatchTertiary = previewScheme.tertiary,
                             onClick = onPick,
                             modifier = Modifier.weight(1f)
                         )
@@ -200,7 +206,7 @@ private fun OnboardingAppearanceSegmentedRow(
                     contentColor = if (isSelected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("onboarding_appearance_${mode.id}")
                 ) {
                     Row(
@@ -215,8 +221,8 @@ private fun OnboardingAppearanceSegmentedRow(
                         Text(
                             text = stringResource(labelRes),
                             style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -316,8 +322,7 @@ private fun OnboardingPaletteCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -325,18 +330,13 @@ private fun OnboardingPaletteCard(
                 )
                 Text(
                     text = palette.tagline,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        letterSpacing = (-0.1).sp
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (selected) {
                         colorScheme.onPrimaryContainer.opaqueOver(cardBg, 0.78f)
                     } else {
                         colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -371,7 +371,7 @@ internal fun OnboardingLibrarySetupStep(
         modifier = modifier
             .fillMaxSize()
             .testTag("onboarding_step_3"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "step3_header", contentType = "header") {
@@ -386,8 +386,7 @@ internal fun OnboardingLibrarySetupStep(
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onBackground,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -396,13 +395,10 @@ internal fun OnboardingLibrarySetupStep(
                 Text(
                     text = stringResource(R.string.onboarding_step3_subtitle),
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
                         letterSpacing = (-0.1).sp
                     ),
                     color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -456,8 +452,7 @@ internal fun OnboardingLibrarySetupStep(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -500,15 +495,16 @@ internal fun OnboardingLibrarySetupStep(
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("onboarding_grant_audio_button")
                         ) {
                             Text(
                                 text = stringResource(R.string.onboarding_cta_grant_access),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -558,8 +554,7 @@ internal fun OnboardingLibrarySetupStep(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -569,8 +564,7 @@ internal fun OnboardingLibrarySetupStep(
                                 text = stringResource(R.string.onboarding_notif_perm_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -608,8 +602,9 @@ internal fun OnboardingLibrarySetupStep(
                                     text = stringResource(R.string.onboarding_cta_allow),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
@@ -664,16 +659,14 @@ internal fun OnboardingLibrarySetupStep(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = stringResource(R.string.onboarding_folders_card_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -729,15 +722,16 @@ internal fun OnboardingLibrarySetupStep(
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("onboarding_add_folder_button")
                         ) {
                             Text(
                                 text = stringResource(R.string.onboarding_cta_add_folder),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -791,8 +785,7 @@ private fun OnboardingFolderModeOption(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(

@@ -17,28 +17,28 @@ enum class ExpressivePalette(
     DYNAMIC(
         id = "dynamic",
         displayName = "System",
-        tagline = "Dynamic wallpaper colors",
-        previewPrimary = Color(0xFF4F5D75),
-        previewSecondary = Color(0xFF5D636E),
-        previewTertiary = Color(0xFF6B5B7B),
-        previewContainer = Color(0xFFDCE3F0)
+        tagline = "Wallpaper colors",
+        previewPrimary = Color(0xFF4A5C72),
+        previewSecondary = Color(0xFF58606B),
+        previewTertiary = Color(0xFF675878),
+        previewContainer = Color(0xFFD6E3F5)
     ),
     BERRY(
         id = "berry",
         displayName = "Berry Velvet",
         tagline = "Plum rose & blush",
-        previewPrimary = Color(0xFFA62962),
-        previewSecondary = Color(0xFF775662),
-        previewTertiary = Color(0xFFC9688E),
+        previewPrimary = Color(0xFFA0245D),
+        previewSecondary = Color(0xFF745562),
+        previewTertiary = Color(0xFF8C4A6E),
         previewContainer = Color(0xFFFFD8E6)
     ),
     MATCHA(
         id = "matcha",
         displayName = "Matcha Grove",
         tagline = "Jade & pistachio",
-        previewPrimary = Color(0xFF5CD685),
-        previewSecondary = Color(0xFF15803D),
-        previewTertiary = Color(0xFFBDF4C2),
+        previewPrimary = Color(0xFF15803D),
+        previewSecondary = Color(0xFF4E6655),
+        previewTertiary = Color(0xFF4D7C0F),
         previewContainer = Color(0xFFC8F7D6)
     ),
     COBALT(
@@ -54,45 +54,45 @@ enum class ExpressivePalette(
         id = "citrus",
         displayName = "Citrus Pop",
         tagline = "Saffron gold & amber",
-        previewPrimary = Color(0xFFA86A00),
-        previewSecondary = Color(0xFF755D37),
-        previewTertiary = Color(0xFF5A7222),
-        previewContainer = Color(0xFFFFE0A3)
+        previewPrimary = Color(0xFF9C6200),
+        previewSecondary = Color(0xFF715C38),
+        previewTertiary = Color(0xFF536923),
+        previewContainer = Color(0xFFFFDFA0)
     ),
     ARCTIC_CYAN(
         id = "arctic_cyan",
         displayName = "Arctic Cyan",
         tagline = "Ice cyan & cool sky",
-        previewPrimary = Color(0xFF67E8F9),
-        previewSecondary = Color(0xFF006874),
-        previewTertiary = Color(0xFFA5B4FC),
+        previewPrimary = Color(0xFF006874),
+        previewSecondary = Color(0xFF4A626B),
+        previewTertiary = Color(0xFF4F46E5),
         previewContainer = Color(0xFFA6EEFF)
     ),
     PEACH_BLOSSOM(
         id = "peach_blossom",
         displayName = "Peach Blossom",
         tagline = "Coral peach & sakura",
-        previewPrimary = Color(0xFFFF9E80),
-        previewSecondary = Color(0xFFB94324),
-        previewTertiary = Color(0xFFF9A8D4),
+        previewPrimary = Color(0xFFB94324),
+        previewSecondary = Color(0xFF77564E),
+        previewTertiary = Color(0xFFB83276),
         previewContainer = Color(0xFFFFDBD0)
     ),
     WISTERIA_MIST(
         id = "wisteria_mist",
         displayName = "Wisteria Mist",
         tagline = "Pastel lilac & sky",
-        previewPrimary = Color(0xFFD8B4FE),
-        previewSecondary = Color(0xFF6D42B5),
-        previewTertiary = Color(0xFF7DD3FC),
+        previewPrimary = Color(0xFF6D42B5),
+        previewSecondary = Color(0xFF635B70),
+        previewTertiary = Color(0xFF0284C7),
         previewContainer = Color(0xFFEFE0FF)
     ),
     SPEARMINT_FIZZ(
         id = "spearmint_fizz",
         displayName = "Spearmint Fizz",
         tagline = "Fresh mint & lemon",
-        previewPrimary = Color(0xFF5EEAD4),
-        previewSecondary = Color(0xFF0F766E),
-        previewTertiary = Color(0xFFFDE68A),
+        previewPrimary = Color(0xFF0F766E),
+        previewSecondary = Color(0xFF4A635E),
+        previewTertiary = Color(0xFFB45309),
         previewContainer = Color(0xFFB5F9EC)
     ),
     OBSIDIAN_MONO(
@@ -100,8 +100,8 @@ enum class ExpressivePalette(
         displayName = "Obsidian Mono",
         tagline = "Onyx & platinum",
         previewPrimary = Color(0xFF14161A),
-        previewSecondary = Color(0xFF9BA2B0),
-        previewTertiary = Color(0xFFF1F3F5),
+        previewSecondary = Color(0xFF525866),
+        previewTertiary = Color(0xFF383E4A),
         previewContainer = Color(0xFFE3E6EC)
     );
 

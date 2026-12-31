@@ -230,9 +230,14 @@ class SongLanguageMigrationAndUiTest {
             legacyDb.close()
         }
 
-        // 2. Open via Room with MIGRATION_5_6 (non-destructive upgrade!)
+        // 2. Open via Room with MIGRATION_5_6 -> MIGRATION_7_8 (non-destructive upgrade!)
         val migratedDb = Room.databaseBuilder(context, CadenceDatabase::class.java, dbName)
-            .addMigrations(CadenceDatabase.MIGRATION_5_6)
+            .addMigrations(
+                CadenceDatabase.MIGRATION_5_6,
+                CadenceDatabase.MIGRATION_6_7,
+                CadenceDatabase.MIGRATION_7_8,
+                CadenceDatabase.MIGRATION_8_9
+            )
             .allowMainThreadQueries()
             .build()
 

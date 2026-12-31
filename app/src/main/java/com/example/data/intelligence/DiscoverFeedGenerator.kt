@@ -72,6 +72,7 @@ data class DiscoverFeed(
     val sections: StableList<DiscoverSection> = StableList(),
     val moodPlaylists: StableList<MoodSmartPlaylist> = StableList(),
     val routineMixes: StableList<RoutineMix> = StableList(),
+    val anchorTrackId: String? = null,
     val anchorTrackTitle: String? = null,
     val smartMixOutput: MusicIntelligenceOutput? = null,
     val insights: ListeningInsights = ListeningInsights()
@@ -90,6 +91,8 @@ data class DiscoverFeed(
 internal class DiscoverFeedGenerator(
     private val engine: MusicIntelligenceEngine
 ) {
+    private var activeHistoryProfile: ListeningHistoryProfile? = null
+
     fun generate(
         libraryTracks: List<Track>,
         currentTrackId: String? = null,
@@ -98,8 +101,11 @@ internal class DiscoverFeedGenerator(
         shuffleNonce: Int = 0,
         maxTracksPerSection: Int = 10,
         tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
-        localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
+        localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
+        totalListeningMs: Long = 0L,
+        historyProfile: ListeningHistoryProfile? = null
     ): DiscoverFeed {
+        activeHistoryProfile = historyProfile
         val cleanTracks = libraryTracks
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
@@ -120,16 +126,15 @@ internal class DiscoverFeedGenerator(
         val primaryMoodById = HashMap<String, String>(cleanTracks.size)
         for (t in cleanTracks) {
             val cached = snapshot.vectorsById[t.id]
-            val knownBpm = if (t.bpm > 0) t.bpm.coerceIn(45, 200) else 0
-            val effectiveBpm = cached?.effectiveBpm ?: engine.effectiveBpmFor(t)
+            val knownBpm = if (t.resolvedBpm > 0) t.resolvedBpm.coerceIn(45, 200) else 0
             val vec = cached?.moodVector ?: engine.moodVectorFor(t)
             bpmById[t.id] = knownBpm
-            energyById[t.id] = cached?.energyLevel ?: engine.energyLevelFor(effectiveBpm)
+            energyById[t.id] = cached?.energyLevel ?: engine.energyLevelFor(knownBpm)
             moodVecById[t.id] = vec
             primaryMoodById[t.id] = cached?.primaryMood ?: vec.maxByOrNull { it.value }?.key ?: "calm"
         }
 
-        val insights = RecommendationCore.computeListeningInsights(cleanTracks)
+        val insights = RecommendationCore.computeListeningInsights(cleanTracks, totalListeningMs)
         val moodPlaylists = LocalMoodAndAffinityEngine.buildMoodSmartPlaylists(
             tracks = cleanTracks,
             nowMs = nowMs,
@@ -143,7 +148,8 @@ internal class DiscoverFeedGenerator(
             dayOfWeek = currentLocalDayOfWeek(nowMs),
             maxTracksPerMix = minOf(cap, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
             engine = engine,
-            shuffleNonce = shuffleNonce
+            shuffleNonce = shuffleNonce,
+            historyProfile = activeHistoryProfile
         )
 
         // Compute adaptive per-section target so small libraries still spread cleanly with minimal overlap
@@ -211,7 +217,7 @@ internal class DiscoverFeedGenerator(
         forgottenFavorites.tracks.forEach { usedIds.add(it.id) }
 
         // 5. Continue the vibe (matching mood/tempo/artist/genre of anchor with anti-repetition)
-        val (continueVibe, anchorTitle) = buildContinueTheVibe(
+        val (continueVibe, anchorId, anchorTitle) = buildContinueTheVibe(
             tracks = cleanTracks,
             currentTrackId = currentTrackId,
             usedIds = usedIds,
@@ -240,10 +246,157 @@ internal class DiscoverFeedGenerator(
             sections = sections.distinctBy { it.category }.toStableList(),
             moodPlaylists = moodPlaylists,
             routineMixes = routineMixes,
+            anchorTrackId = anchorId,
             anchorTrackTitle = anchorTitle,
             smartMixOutput = smartMixOutput,
             insights = insights
         )
+    }
+
+    /**
+     * Rebuilds concise per-track cue labels strictly from [lockedTracks] and their live metadata
+     * so snapshot-locked cards never display stale or missing cues from a fresh feed.
+     */
+    fun buildTrackCuesForLockedTracks(
+        category: DiscoverCategory,
+        lockedTracks: List<Track>,
+        libraryTracks: List<Track>,
+        anchorTrackId: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
+        shuffleNonce: Int = 0,
+        playEvents: List<PlayEventRecord> = emptyList()
+    ): Map<String, String> {
+        if (lockedTracks.isEmpty()) return emptyMap()
+        val cleanLib = libraryTracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        val bpmById = HashMap<String, Int>(lockedTracks.size)
+        val primaryMoodById = HashMap<String, String>(lockedTracks.size)
+        for (t in lockedTracks) {
+            bpmById[t.id] = if (t.resolvedBpm > 0) t.resolvedBpm.coerceIn(45, 200) else 0
+            primaryMoodById[t.id] = engine.moodVectorFor(t).maxByOrNull { it.value }?.key ?: "calm"
+        }
+
+        val hasHistory = cleanLib.any {
+            it.playCount > 0 || it.completedPlayCount > 0 || it.isFavorite || it.lastPlayedAt > 0L
+        }
+
+        return when (category) {
+            DiscoverCategory.MADE_FOR_YOU -> {
+                if (!hasHistory && !tuneConfig.isCustomized) {
+                    lockedTracks.associate { t ->
+                        val genre = t.genre.ifBlank { primaryMoodById[t.id]?.replaceFirstChar { it.uppercase() } ?: "Fresh" }
+                        t.id to if (t.isHiFi) "Hi-Fi · $genre" else "New · $genre"
+                    }
+                } else {
+                    lockedTracks.associate { t ->
+                        val ageMs = if (t.lastPlayedAt > 0L) (nowMs - t.lastPlayedAt).coerceAtLeast(0L) else -1L
+                        val cue = when {
+                            ageMs >= TWENTY_ONE_DAYS_MS && (t.isFavorite || t.completedPlayCount >= 2) -> "Forgotten gem"
+                            t.completedPlayCount >= 2 -> "${t.completedPlayCount} full listens"
+                            t.isFavorite -> {
+                                val bpm = bpmById[t.id] ?: 0
+                                if (bpm > 0) "Favorite · $bpm BPM" else "Favorite"
+                            }
+                            t.playCount <= 1 -> "Fresh pick"
+                            t.genre.isNotBlank() -> t.genre
+                            else -> {
+                                val bpm = bpmById[t.id] ?: 0
+                                if (bpm > 0) "$bpm BPM" else (primaryMoodById[t.id]?.replaceFirstChar { it.uppercase() } ?: "Mix pick")
+                            }
+                        }
+                        t.id to cue
+                    }
+                }
+            }
+            DiscoverCategory.SMART_MIX -> {
+                lockedTracks.associate { t ->
+                    val bpm = bpmById[t.id] ?: 0
+                    val moodLabel = (primaryMoodById[t.id] ?: "balanced").replaceFirstChar { it.uppercase() }
+                    t.id to if (bpm > 0) "$bpm BPM · $moodLabel" else moodLabel
+                }
+            }
+            DiscoverCategory.REDISCOVER -> {
+                lockedTracks.associate { t ->
+                    val cue = when {
+                        t.playCount == 0 -> "Never played"
+                        t.lastPlayedAt > 0L -> {
+                            val daysAgo = ((nowMs - t.lastPlayedAt) / ONE_DAY_MS).coerceAtLeast(1L)
+                            "${daysAgo}d ago"
+                        }
+                        else -> "Ready to spin"
+                    }
+                    t.id to cue
+                }
+            }
+            DiscoverCategory.FORGOTTEN_FAVORITES -> {
+                lockedTracks.associate { t ->
+                    val cue = when {
+                        t.completedPlayCount >= 2 && t.lastPlayedAt > 0L && (nowMs - t.lastPlayedAt) >= FOURTEEN_DAYS_MS -> {
+                            val days = (nowMs - t.lastPlayedAt) / ONE_DAY_MS
+                            "${t.completedPlayCount} full · ${days}d ago"
+                        }
+                        t.playCount > 0 && t.lastPlayedAt > 0L && (nowMs - t.lastPlayedAt) >= FOURTEEN_DAYS_MS -> {
+                            val days = (nowMs - t.lastPlayedAt) / ONE_DAY_MS
+                            "${t.playCount} plays · ${days}d ago"
+                        }
+                        t.completedPlayCount > 0 -> "${t.completedPlayCount} full listens"
+                        t.playCount > 0 -> "${t.playCount} all-time plays"
+                        t.isFavorite -> "Saved favorite"
+                        else -> t.album.ifBlank { "Standout cut" }
+                    }
+                    t.id to cue
+                }
+            }
+            DiscoverCategory.CONTINUE_THE_VIBE -> {
+                val anchor = anchorTrackId?.let { id -> cleanLib.firstOrNull { it.id == id } }
+                    ?: cleanLib.filter { it.lastPlayedAt > 0L }.maxByOrNull { it.lastPlayedAt }
+                    ?: cleanLib.maxByOrNull { it.dateAdded }
+                    ?: cleanLib.firstOrNull()
+                if (anchor == null) {
+                    lockedTracks.associate { t ->
+                        t.id to "${(primaryMoodById[t.id] ?: "calm").replaceFirstChar { it.uppercase() }} vibe"
+                    }
+                } else {
+                    val coCounts = SessionCoCompletionAnalyzer.computeCoCompletionCounts(anchor.id, playEvents)
+                    lockedTracks.associate { t ->
+                        t.id to RecommendationReasonBuilder.buildReason(
+                            track = t,
+                            seedTrack = anchor,
+                            coCompletionCount = coCounts[t.id] ?: 0,
+                            nowMs = nowMs
+                        )
+                    }
+                }
+            }
+            DiscoverCategory.EXPLORE_YOUR_LIBRARY -> {
+                val genres = cleanLib
+                    .map { it.genre.trim() }
+                    .filter { it.isNotBlank() && !it.equals("Audio", ignoreCase = true) }
+                    .groupingBy { it }
+                    .eachCount()
+                    .entries
+                    .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                    .map { it.key }
+                val daySeed = (nowMs / ONE_DAY_MS).toInt() + shuffleNonce * 97 + 73
+                val spotlightGenre = if (genres.isNotEmpty()) {
+                    genres[safeMod(daySeed + shuffleNonce, genres.size)]
+                } else {
+                    null
+                }
+                lockedTracks.associate { t ->
+                    val cue = when {
+                        t.playCount <= 0 -> if (t.isHiFi) "Unplayed · Hi-Fi" else "Unplayed gem"
+                        t.playCount == 1 -> "1 spin · Deep cut"
+                        spotlightGenre != null && t.genre.trim().equals(spotlightGenre, ignoreCase = true) ->
+                            "$spotlightGenre spotlight"
+                        t.album.isNotBlank() && !t.album.equals("Unknown Album", ignoreCase = true) ->
+                            t.album
+                        else -> t.folderName.ifBlank { "Hidden gem" }
+                    }
+                    t.id to cue
+                }
+            }
+        }
     }
 
     private data class RankedTrack(
@@ -259,7 +412,8 @@ internal class DiscoverFeedGenerator(
     ): TrackAffinityBreakdown = RecommendationCore.computeAffinityBreakdown(
         track = track,
         nowMs = nowMs,
-        sessionSkipped = track.id in skippedSet
+        sessionSkipped = track.id in skippedSet,
+        historyProfile = activeHistoryProfile
     )
 
     // --- 1. Made for you (Daily Mix: 60% Favorites / 25% Forgotten Gems / 15% Under-Played) ---
@@ -431,7 +585,8 @@ internal class DiscoverFeedGenerator(
             tuneConfig = effectiveTune,
             excludedTrackIds = usedIds,
             rotationSeed = if (shuffleNonce > 0) shuffleNonce.toLong() else null,
-            targetSize = targetSize.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE)
+            targetSize = targetSize.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
+            historyProfile = activeHistoryProfile
         )
 
         val lookup = tracks.associateBy { it.id }
@@ -681,19 +836,23 @@ internal class DiscoverFeedGenerator(
         primaryMoodById: Map<String, String>,
         nowMs: Long,
         targetSize: Int
-    ): Pair<DiscoverSection, String?> {
+    ): Triple<DiscoverSection, String?, String?> {
         val anchor = currentTrackId?.let { id -> tracks.firstOrNull { it.id == id } }
             ?: tracks.filter { it.lastPlayedAt > 0L }.maxByOrNull { it.lastPlayedAt }
             ?: tracks.maxByOrNull { it.dateAdded }
             ?: tracks.firstOrNull()
-            ?: return DiscoverSection(
-                category = DiscoverCategory.CONTINUE_THE_VIBE,
-                title = "Similar Vibe",
-                subtitle = "Matches the mood & sound of your recent listens",
-                badgeText = "Vibe",
-                tracks = StableList(),
-                trackCues = StableMap()
-            ) to null
+            ?: return Triple(
+                DiscoverSection(
+                    category = DiscoverCategory.CONTINUE_THE_VIBE,
+                    title = "Similar Vibe",
+                    subtitle = "Matches the mood & sound of your recent listens",
+                    badgeText = "Vibe",
+                    tracks = StableList(),
+                    trackCues = StableMap()
+                ),
+                null,
+                null
+            )
 
         val anchorBpm = bpmById[anchor.id] ?: 0
         val anchorMoodVec = moodVecById[anchor.id].orEmpty()
@@ -766,7 +925,7 @@ internal class DiscoverFeedGenerator(
             tracks = picked.toStableList(),
             trackCues = cues.toStableMap()
         )
-        return section to anchorDisplayTitle
+        return Triple(section, anchor.id, anchorDisplayTitle)
     }
 
     // --- 6. Deep Cuts & Unplayed Gems (EXPLORE_YOUR_LIBRARY) ---

@@ -4,7 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -52,9 +54,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -71,16 +76,21 @@ import com.example.data.PlaylistSummary
 import com.example.data.StableList
 import com.example.data.TrackGroup
 import com.example.ui.components.cadenceAnimateItem
+import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.components.rememberListItemAnimationsEnabled
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.LibraryDrillDown
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
 
 // Cached M3 Expressive shapes for zero-allocation recomposition on low-end GPUs
-private val BentoCardShape = RoundedCornerShape(22.dp)
-private val SearchCollectionPillShape = RoundedCornerShape(18.dp)
+private val BentoCardShape = CadenceShapes.card
+private val SearchCollectionPillShape = CadenceShapes.medium
 
 @Composable
 internal fun LibraryEditorialHeader(
@@ -108,7 +118,7 @@ internal fun LibraryEditorialHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = CadenceSpacing.screenHorizontal),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -145,25 +155,17 @@ internal fun LibraryEditorialHeader(
             )
         }
 
-        Surface(
+        CadenceCircleActionButton(
+            icon = Icons.Rounded.Settings,
+            contentDescription = stringResource(R.string.action_settings),
             onClick = onOpenSettings,
-            shape = CircleShape,
-            color = settingsBtnSurface,
+            containerColor = settingsBtnSurface,
             contentColor = colorScheme.onSurface,
-            border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("library_settings_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.action_settings),
-                    tint = colorScheme.onSurface,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
+            border = BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+            visualSize = 44.dp,
+            iconSize = 21.dp,
+            testTag = "library_settings_button"
+        )
     }
 }
 
@@ -184,7 +186,7 @@ internal fun LibraryPersistentSearchBar(
         colorScheme.surfaceContainerHigh.opaqueOver(bg, 0.96f)
     }
     val pillBorder = remember(colorScheme.outlineVariant) {
-        BorderStroke(0.6.dp, colorScheme.outlineVariant.copy(alpha = 0.28f))
+        BorderStroke(CadenceBorders.width, colorScheme.outlineVariant.copy(alpha = CadenceBorders.SUBTLE_ALPHA))
     }
 
     Surface(
@@ -193,7 +195,7 @@ internal fun LibraryPersistentSearchBar(
         border = pillBorder,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
@@ -237,6 +239,7 @@ internal fun LibraryPersistentSearchBar(
                     keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .semantics { contentDescription = placeholder }
                         .focusRequester(focusRequester)
                         .testTag(inputTestTag)
                 )
@@ -278,7 +281,7 @@ internal fun LibraryBentoHubGrid(
         colorScheme.surfaceContainerLow.opaqueOver(bg, 0.94f)
     }
     val cardBorder = remember(colorScheme.outlineVariant) {
-        BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f))
+        BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.28f))
     }
     val primaryBadgeBg = remember(colorScheme.primaryContainer, cardSurface) {
         colorScheme.primaryContainer.opaqueOver(cardSurface, 0.92f)
@@ -335,13 +338,13 @@ internal fun LibraryBentoHubGrid(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .testTag("library_bento_grid"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LibraryBentoCard(
                 title = stringResource(R.string.library_tab_favorites),
@@ -373,7 +376,7 @@ internal fun LibraryBentoHubGrid(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LibraryBentoCard(
                 title = stringResource(R.string.library_tab_albums),
@@ -405,7 +408,7 @@ internal fun LibraryBentoHubGrid(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LibraryBentoCard(
                 title = stringResource(R.string.library_tab_folders),
@@ -444,6 +447,7 @@ internal fun LibraryBentoHubGrid(
             cardSurface = cardSurface,
             cardBorder = cardBorder,
             onClick = onOpenLanguages,
+            isFullWidth = true,
             cardTestTag = "library_bento_languages",
             subtitleTestTag = "library_bento_subtitle_languages",
             modifier = Modifier.fillMaxWidth()
@@ -463,7 +467,8 @@ private fun LibraryBentoCard(
     onClick: () -> Unit,
     cardTestTag: String,
     subtitleTestTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFullWidth: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
@@ -472,71 +477,112 @@ private fun LibraryBentoCard(
         color = cardSurface,
         border = cardBorder,
         modifier = modifier
-            .defaultMinSize(minHeight = 68.dp)
+            .defaultMinSize(minHeight = if (isFullWidth) 68.dp else 88.dp)
             .testTag(cardTestTag)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = badgeBackground,
-                modifier = Modifier.size(40.dp)
+        if (isFullWidth) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = badgeIconTint,
-                        modifier = Modifier.size(20.dp)
+                Surface(
+                    shape = CircleShape,
+                    color = badgeBackground,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = badgeIconTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp
+                        ),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(subtitleTestTag)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = badgeBackground,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = badgeIconTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp
+                        ),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(subtitleTestTag)
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.2).sp
-                    ),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp
-                    ),
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag(subtitleTestTag)
-                )
-            }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySongsActionBar(
     trackCount: Int,
@@ -558,62 +604,53 @@ internal fun LibrarySongsActionBar(
         colorScheme.primaryContainer.opaqueOver(bg, 0.94f)
     }
     val sortBorder = remember(colorScheme.outlineVariant) {
-        BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.26f))
+        BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.26f))
     }
     var showSortMenu by remember { mutableStateOf(false) }
+    val fontScale = LocalDensity.current.fontScale
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .testTag("library_songs_action_bar"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
+            .testTag("library_songs_action_bar")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 6.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.library_tab_songs),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp
-                ),
-                color = colorScheme.onBackground,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("library_songs_heading")
-            )
-            Surface(
-                shape = CircleShape,
-                color = countPillBg
+        val stackControls = maxWidth < 360.dp || fontScale >= 1.2f
+        val headingContent: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = trackCount.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.library_tab_songs),
+                    style = CadenceTypeTokens.sectionTitle,
+                    color = colorScheme.onBackground,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                        .testTag("library_songs_count_pill")
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("library_songs_heading")
                 )
+                Surface(
+                    shape = CircleShape,
+                    color = countPillBg
+                ) {
+                    Text(
+                        text = trackCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("library_songs_count_pill")
+                    )
+                }
             }
         }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        val actionControls: @Composable () -> Unit = {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -648,29 +685,16 @@ internal fun LibrarySongsActionBar(
                 }
             }
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onCreatePlaylistClick)
-                    .testTag("library_new_playlist_button")
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = addBtnBg,
-                    contentColor = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.action_create_playlist),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
+            CadenceCircleActionButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.action_create_playlist),
+                onClick = onCreatePlaylistClick,
+                containerColor = addBtnBg,
+                contentColor = colorScheme.onPrimaryContainer,
+                visualSize = 36.dp,
+                iconSize = 18.dp,
+                testTag = "library_new_playlist_button"
+            )
 
             Box {
                 Box(
@@ -688,26 +712,26 @@ internal fun LibrarySongsActionBar(
                         border = sortBorder,
                         modifier = Modifier.height(36.dp)
                     ) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = sortOrder.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(start = 10.dp, end = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = sortOrder.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
-                }
                 }
 
                 DropdownMenu(
@@ -723,6 +747,38 @@ internal fun LibrarySongsActionBar(
                             }
                         )
                     }
+                }
+            }
+        }
+
+        if (stackControls) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                headingContent()
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    actionControls()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                    headingContent()
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    actionControls()
                 }
             }
         }
@@ -765,34 +821,21 @@ internal fun LibrarySubViewTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = CadenceSpacing.screenHorizontal),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onBack)
-                    .testTag("library_subview_back_button")
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = buttonSurface,
-                    contentColor = colorScheme.onSurface,
-                    border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
+            CadenceCircleActionButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.action_back),
+                onClick = onBack,
+                containerColor = buttonSurface,
+                contentColor = colorScheme.onSurface,
+                border = BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                visualSize = 44.dp,
+                iconSize = 20.dp,
+                testTag = "library_subview_back_button"
+            )
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -875,29 +918,16 @@ internal fun LibrarySubViewTopBar(
             }
 
             if (trailingActionIcon != null && onTrailingAction != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onTrailingAction)
-                        .then(if (trailingActionTestTag != null) Modifier.testTag(trailingActionTestTag) else Modifier)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colorScheme.primaryContainer.opaqueOver(bg, 0.94f),
-                        contentColor = colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = trailingActionIcon,
-                                contentDescription = trailingActionContentDescription,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
+                CadenceCircleActionButton(
+                    icon = trailingActionIcon,
+                    contentDescription = trailingActionContentDescription.orEmpty(),
+                    onClick = onTrailingAction,
+                    containerColor = colorScheme.primaryContainer.opaqueOver(bg, 0.94f),
+                    contentColor = colorScheme.onPrimaryContainer,
+                    visualSize = 44.dp,
+                    iconSize = 20.dp,
+                    testTag = trailingActionTestTag
+                )
             }
         }
 
@@ -930,14 +960,18 @@ internal fun LibrarySearchCollectionsStrip(
     languages: StableList<LanguageShelfItem> = StableList(),
     modifier: Modifier = Modifier
 ) {
-    val chips = remember(playlists, albums, artists, languages) {
+    val playlistKind = stringResource(R.string.library_kind_playlist)
+    val languageKind = stringResource(R.string.library_kind_language)
+    val albumKind = stringResource(R.string.library_kind_album)
+    val artistKind = stringResource(R.string.library_kind_artist)
+    val chips = remember(playlists, albums, artists, languages, playlistKind, languageKind, albumKind, artistKind) {
         buildList {
             playlists.take(4).forEach { pl ->
                 add(
                     SearchCollectionChip(
                         key = "pl_${pl.id}",
                         title = pl.name,
-                        kindLabel = "Playlist",
+                        kindLabel = playlistKind,
                         icon = CadenceIcons.QueueMusic,
                         drillDown = LibraryDrillDown.Playlist(pl.id, pl.name)
                     )
@@ -948,7 +982,7 @@ internal fun LibrarySearchCollectionsStrip(
                     SearchCollectionChip(
                         key = "lang_${lang.language}",
                         title = lang.language,
-                        kindLabel = "Language",
+                        kindLabel = languageKind,
                         icon = CadenceIcons.Language,
                         drillDown = LibraryDrillDown.Language(lang.language)
                     )
@@ -959,7 +993,7 @@ internal fun LibrarySearchCollectionsStrip(
                     SearchCollectionChip(
                         key = "alb_${album.key}",
                         title = album.title,
-                        kindLabel = "Album",
+                        kindLabel = albumKind,
                         icon = CadenceIcons.Album,
                         drillDown = LibraryDrillDown.Album(album.key)
                     )
@@ -970,7 +1004,7 @@ internal fun LibrarySearchCollectionsStrip(
                     SearchCollectionChip(
                         key = "art_${artist.key}",
                         title = artist.title,
-                        kindLabel = "Artist",
+                        kindLabel = artistKind,
                         icon = Icons.Rounded.Person,
                         drillDown = LibraryDrillDown.Artist(artist.key)
                     )
@@ -987,7 +1021,7 @@ internal fun LibrarySearchCollectionsStrip(
         colorScheme.surfaceContainerLow.opaqueOver(bg, 0.94f)
     }
     val chipBorder = remember(colorScheme.outlineVariant) {
-        BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f))
+        BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.28f))
     }
 
     Column(
@@ -1000,11 +1034,11 @@ internal fun LibrarySearchCollectionsStrip(
             text = stringResource(R.string.library_search_matches_collections),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = CadenceSpacing.screenHorizontal)
         )
         val animateChips = rememberListItemAnimationsEnabled()
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {

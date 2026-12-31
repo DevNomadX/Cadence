@@ -288,6 +288,39 @@ class FolderScopedScannerTest {
     }
 
     @Test
+    fun `removing a selected folder prunes its tracks even though the files remain readable`() = runBlocking {
+        val folderA = File(tempRoot, "FolderA").apply { mkdirs() }
+        val folderB = File(tempRoot, "FolderB").apply { mkdirs() }
+        val fileA = File(folderA, "alpha.flac").apply { writeBytes(ByteArray(4096) { 1 }) }
+        val fileB = File(folderB, "beta.mp3").apply { writeBytes(ByteArray(4096) { 2 }) }
+
+        db.folderDao().upsertFolder(SavedFolderEntity(folderA.absolutePath, "FolderA", 0L))
+        db.folderDao().upsertFolder(SavedFolderEntity(folderB.absolutePath, "FolderB", 0L))
+
+        val scannedInvocations = mutableListOf<List<String>>()
+        val scanner = createTestableScanner(scannedInvocations)
+
+        val initial = scanner.syncSelectedFolders(scanAllFolders = false, showProgress = false)
+        assertEquals(2, initial.addedCount)
+        assertEquals(setOf("alpha", "beta"), db.trackDao().getAllTracksOnce().map { it.title }.toSet())
+
+        // Remove FolderA while keeping its audio file completely intact and readable on disk
+        db.folderDao().deleteFolder(folderA.absolutePath)
+        assertTrue(fileA.exists() && fileA.canRead())
+        assertTrue(fileB.exists() && fileB.canRead())
+
+        val afterRemove = scanner.syncSelectedFolders(
+            scanAllFolders = false,
+            showProgress = false,
+            pruneOutOfScope = true
+        )
+        assertEquals(1, afterRemove.prunedCount)
+        val remaining = db.trackDao().getAllTracksOnce()
+        assertEquals(listOf("beta"), remaining.map { it.title })
+        assertTrue("Audio file on disk must remain untouched", fileA.exists() && fileA.canRead())
+    }
+
+    @Test
     fun `FullScreenScanningView renders M3 Expressive wavy progress indicator with live track count and determinate percentage`() {
         composeRule.setContent {
             CadenceTheme(palette = ExpressivePalette.MATCHA, appearanceMode = AppearanceMode.DARK) {

@@ -7,7 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -60,8 +64,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,7 +207,7 @@ fun SettingsScreen(
     )
 
     val showGapless = matches("gapless", "playback", "seamless", "album", "audio")
-    val showAcoustic = matches("acoustic", "enhance", "eq", "warmth", "vocal", "audio")
+    val showAcoustic = matches("acoustic", "enhance", "warmth", "vocal", "audio")
     val showCrossfade = matches("crossfade", "duration", "blend", "transition", "fade", "audio")
     val showHeadphone = matches("headphone", "disconnect", "bluetooth", "pause", "unplug", "audio")
     val showAudioFocus = matches(
@@ -242,12 +250,15 @@ fun SettingsScreen(
     } else {
         themePrefs.palette.previewPrimary
     }
-    val folderSummary = remember(savedFolders) {
-        when (savedFolders.size) {
-            0 -> "No folders added"
-            1 -> "1 folder • ${savedFolders.first().displayName}"
-            else -> "${savedFolders.size} folders • ${savedFolders.first().displayName} +${savedFolders.size - 1}"
-        }
+    val folderSummary = when (savedFolders.size) {
+        0 -> stringResource(R.string.settings_folders_none)
+        1 -> stringResource(R.string.settings_folders_summary_one, savedFolders.first().displayName)
+        else -> stringResource(
+            R.string.settings_folders_summary_many,
+            savedFolders.size,
+            savedFolders.first().displayName,
+            savedFolders.size - 1
+        )
     }
 
     Scaffold(
@@ -371,8 +382,8 @@ fun SettingsScreen(
                     .widthIn(max = 680.dp)
                     .testTag("settings_list"),
                 contentPadding = PaddingValues(
-                    start = CadenceSpacing.md,
-                    end = CadenceSpacing.md,
+                    start = CadenceSpacing.screenHorizontal,
+                    end = CadenceSpacing.screenHorizontal,
                     top = CadenceSpacing.sm,
                     bottom = navBarBottom + CadenceSpacing.xl
                 ),
@@ -440,7 +451,7 @@ fun SettingsScreen(
                     item(key = "bento_audio", contentType = "settings_card") {
                         BentoCategorySection(
                             title = stringResource(R.string.settings_section_playback),
-                            icon = CadenceIcons.GraphicEq,
+                            icon = CadenceIcons.AudioFile,
                             headerTag = "settings_category_audio",
                             cardColor = cardColor
                         ) {
@@ -461,7 +472,7 @@ fun SettingsScreen(
                             if (showAcoustic) {
                                 if (renderedBefore) SettingsDivider(dividerColor)
                                 BentoToggleRow(
-                                    icon = CadenceIcons.GraphicEq,
+                                    icon = CadenceIcons.Tune,
                                     title = stringResource(R.string.settings_acoustic_enhance_title),
                                     description = stringResource(R.string.settings_acoustic_enhance_desc),
                                     checked = audioSettings.acousticEnhanceEnabled,
@@ -628,7 +639,7 @@ fun SettingsScreen(
                                                 { onSelectMinTrackDurationSec(sec) }
                                             }
                                             ShortClipPill(
-                                                label = if (sec == 0) "Off" else "< ${sec}s",
+                                                label = if (sec == 0) stringResource(R.string.settings_off) else "< ${sec}s",
                                                 selected = selected,
                                                 onClick = onPickDur,
                                                 modifier = Modifier
@@ -659,13 +670,16 @@ fun SettingsScreen(
                                     icon = CadenceIcons.Speed,
                                     title = stringResource(R.string.settings_performance_mode_title),
                                     description = if (themePrefs.isAutoPerformanceMode) {
-                                        "Auto-enabled for this low-RAM device. ${stringResource(R.string.settings_performance_mode_desc)}"
+                                        stringResource(
+                                            R.string.settings_perf_auto_desc,
+                                            stringResource(R.string.settings_performance_mode_desc)
+                                        )
                                     } else {
                                         stringResource(R.string.settings_performance_mode_desc)
                                     },
                                     checked = themePrefs.performanceModeEnabled,
                                     onCheckedChange = onTogglePerformanceMode,
-                                    badgeText = if (themePrefs.isAutoPerformanceMode) "AUTO" else null,
+                                    badgeText = if (themePrefs.isAutoPerformanceMode) stringResource(R.string.settings_auto) else null,
                                     testTag = "toggle_performance_mode"
                                 )
                                 renderedBefore = true
@@ -748,6 +762,7 @@ private fun SettingsSearchField(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val searchCd = stringResource(R.string.settings_search_input_cd)
     Surface(
         shape = CircleShape,
         color = colorScheme.surfaceContainerHigh,
@@ -778,12 +793,14 @@ private fun SettingsSearchField(
                 cursorBrush = SolidColor(colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentDescription = searchCd }
                     .testTag("settings_search_input")
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSummaryBentoCard(
     paletteName: String,
@@ -866,56 +883,111 @@ private fun AppearanceSummaryBentoCard(
                 )
             }
 
-            // 3-column summary pill bar: active palette, theme mode, artwork shape
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SummaryStatPill(
-                    label = paletteName,
-                    pillBg = pillBg,
-                    leading = {
-                        Box(
+            // 3-column summary pill bar: wraps to FlowRow on narrow phones or large system font scales
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val useFlow = maxWidth < 300.dp || fontScale >= 1.2f
+                if (useFlow) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SummaryStatPill(
+                            label = paletteName,
+                            pillBg = pillBg,
+                            fillWidth = false,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(paletteSwatch)
+                                )
+                            },
+                            modifier = Modifier.testTag("appearance_summary_palette")
+                        )
+                        SummaryStatPill(
+                            label = modeLabel,
+                            pillBg = pillBg,
+                            fillWidth = false,
+                            leading = {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("appearance_summary_mode")
+                        )
+                        SummaryStatPill(
+                            label = artworkShape.displayName,
+                            pillBg = pillBg,
+                            fillWidth = false,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(composeShape)
+                                        .background(colorScheme.primary)
+                                )
+                            },
+                            modifier = Modifier.testTag("appearance_summary_shape")
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SummaryStatPill(
+                            label = paletteName,
+                            pillBg = pillBg,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(paletteSwatch)
+                                )
+                            },
                             modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(paletteSwatch)
+                                .weight(1.25f)
+                                .testTag("appearance_summary_palette")
                         )
-                    },
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .testTag("appearance_summary_palette")
-                )
-                SummaryStatPill(
-                    label = modeLabel,
-                    pillBg = pillBg,
-                    leading = {
-                        Icon(
-                            imageVector = modeIcon,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(0.85f)
-                        .testTag("appearance_summary_mode")
-                )
-                SummaryStatPill(
-                    label = artworkShape.displayName,
-                    pillBg = pillBg,
-                    leading = {
-                        Box(
+                        SummaryStatPill(
+                            label = modeLabel,
+                            pillBg = pillBg,
+                            leading = {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
                             modifier = Modifier
-                                .size(12.dp)
-                                .clip(composeShape)
-                                .background(colorScheme.primary)
+                                .weight(0.85f)
+                                .testTag("appearance_summary_mode")
                         )
-                    },
-                    modifier = Modifier
-                        .weight(0.95f)
-                        .testTag("appearance_summary_shape")
-                )
+                        SummaryStatPill(
+                            label = artworkShape.displayName,
+                            pillBg = pillBg,
+                            leading = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(composeShape)
+                                        .background(colorScheme.primary)
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .testTag("appearance_summary_shape")
+                        )
+                    }
+                }
             }
         }
     }
@@ -926,7 +998,8 @@ private fun SummaryStatPill(
     label: String,
     pillBg: Color,
     leading: @Composable () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fillWidth: Boolean = true
 ) {
     Surface(
         shape = CadenceShapes.row,
@@ -934,8 +1007,7 @@ private fun SummaryStatPill(
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
@@ -944,7 +1016,6 @@ private fun SummaryStatPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1055,8 +1126,14 @@ private fun BentoToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 12.dp),
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                enabled = enabled,
+                onValueChange = onCheckedChange
+            )
+            .padding(vertical = 12.dp)
+            .testTag(testTag),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1101,8 +1178,7 @@ private fun BentoToggleRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
+            onCheckedChange = null
         )
     }
 }
@@ -1147,7 +1223,7 @@ private fun CrossfadeBentoRow(
             }
         ) {
             Text(
-                text = if (crossfadeSec == 0) "Off" else "${crossfadeSec}s",
+                text = if (crossfadeSec == 0) stringResource(R.string.settings_off) else "${crossfadeSec}s",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.SemiBold
@@ -1327,7 +1403,6 @@ private fun ShortClipPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 ),
                 maxLines = 1,
@@ -1344,7 +1419,7 @@ private fun SettingsDivider(color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(1.dp)
+            .height(CadenceBorders.hairline)
             .background(color)
     )
 }

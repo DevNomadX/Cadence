@@ -26,8 +26,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -59,8 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,11 +78,15 @@ import com.example.ui.components.AudioPulseBars
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
+import com.example.ui.theme.resolveCadenceColorScheme
 import kotlin.math.roundToInt
 
 private val CrossfadeQuickPresets = listOf(0, 3, 6, 9, 12)
@@ -104,6 +110,7 @@ internal fun AppearanceThemeSubScreen(
     BackHandler(onBack = onClose)
 
     val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val bg = colorScheme.background
     val topBarRestColor = colorScheme.surface.opaqueOver(bg, 1.0f)
     val topBarScrolledColor = colorScheme.surfaceContainer.opaqueOver(bg, 1.0f)
@@ -175,8 +182,8 @@ internal fun AppearanceThemeSubScreen(
                     .widthIn(max = 680.dp)
                     .testTag("appearance_subscreen_list"),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = CadenceSpacing.screenHorizontal,
+                    end = CadenceSpacing.screenHorizontal,
                     top = 12.dp,
                     bottom = navBarBottom + 24.dp
                 ),
@@ -214,20 +221,26 @@ internal fun AppearanceThemeSubScreen(
                     item(key = "palette_row_$rowIndex", contentType = "palette_row") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             pair.forEach { palette ->
                                 val onPick = remember(palette, onSelectPalette) {
                                     { onSelectPalette(palette) }
                                 }
-                                val isDynamic = palette == ExpressivePalette.DYNAMIC
+                                val previewScheme = remember(palette, effectiveDark, context, systemPreviewScheme) {
+                                    if (palette == ExpressivePalette.DYNAMIC) {
+                                        systemPreviewScheme
+                                    } else {
+                                        resolveCadenceColorScheme(palette, effectiveDark, context)
+                                    }
+                                }
                                 PaletteSwatchCard(
                                     palette = palette,
                                     selected = themePrefs.palette == palette,
                                     onClick = onPick,
-                                    swatchPrimary = if (isDynamic) systemPreviewScheme.primary else palette.previewPrimary,
-                                    swatchSecondary = if (isDynamic) systemPreviewScheme.secondary else palette.previewSecondary,
-                                    swatchTertiary = if (isDynamic) systemPreviewScheme.tertiary else palette.previewTertiary,
+                                    swatchPrimary = previewScheme.primary,
+                                    swatchSecondary = previewScheme.secondary,
+                                    swatchTertiary = previewScheme.tertiary,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -281,7 +294,7 @@ internal fun AppearanceThemeSubScreen(
                     ) {
                         SubScreenSectionLabel(stringResource(R.string.themes_section_visual_effects))
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = CadenceShapes.cardMedium,
                             color = colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -303,7 +316,7 @@ internal fun AppearanceThemeSubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)
-                                        .height(1.dp)
+                                        .height(CadenceBorders.hairline)
                                 ) {}
                                 AppearanceVisualToggleRow(
                                     icon = CadenceIcons.AutoAwesome,
@@ -340,9 +353,15 @@ private fun AppearanceVisualToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 10.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .clip(CadenceShapes.small)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                enabled = enabled,
+                onValueChange = onCheckedChange
+            )
+            .padding(vertical = 4.dp)
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -406,8 +425,7 @@ private fun AppearanceVisualToggleRow(
         androidx.compose.material3.Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
+            onCheckedChange = null
         )
     }
 }
@@ -426,7 +444,7 @@ internal fun CrossfadePickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = CadenceShapes.sheetTopCompact,
         modifier = Modifier.testTag("crossfade_sheet")
     ) {
         Column(
@@ -468,7 +486,7 @@ internal fun CrossfadePickerSheet(
                         color = colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = if (currentSec == 0) "Off" else "${currentSec}s",
+                            text = if (currentSec == 0) stringResource(R.string.settings_off) else "${currentSec}s",
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold
@@ -537,7 +555,7 @@ internal fun CrossfadePickerSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = if (sec == 0) "Off" else "${sec}s",
+                                text = if (sec == 0) stringResource(R.string.settings_off) else "${sec}s",
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = MonoFontFamily
                                 ),
@@ -566,7 +584,7 @@ internal fun AudioFocusPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = CadenceShapes.sheetTopCompact,
         modifier = Modifier.testTag("audio_focus_sheet")
     ) {
         Column(
@@ -625,7 +643,7 @@ internal fun ScannedFoldersManagerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(baseColor = colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = CadenceShapes.sheetTopCompact,
         modifier = Modifier.testTag("folders_manager_sheet")
     ) {
         Column(
@@ -658,7 +676,10 @@ internal fun ScannedFoldersManagerSheet(
                         text = if (savedFolders.isEmpty()) {
                             stringResource(R.string.settings_folders_empty)
                         } else {
-                            "${savedFolders.size} ${if (savedFolders.size == 1) "folder" else "folders"} indexed locally"
+                            stringResource(
+                                if (savedFolders.size == 1) R.string.settings_folders_indexed_singular else R.string.settings_folders_indexed_plural,
+                                savedFolders.size
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant
@@ -738,7 +759,7 @@ private fun SavedFolderRow(
     onRemove: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = CadenceShapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -792,12 +813,12 @@ private fun AudioFocusOptionRow(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = CadenceShapes.medium,
         color = rowBg,
         border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(CadenceShapes.medium)
             .clickable(onClick = onClick)
             .testTag("audio_focus_${behavior.id}")
     ) {
@@ -866,13 +887,13 @@ private fun ExpressiveLivePreviewCard(
     val previewContainer = MaterialTheme.colorScheme.primaryContainer.opaqueOver(bg, 0.72f)
     val chipSurface = MaterialTheme.colorScheme.surface.opaqueOver(previewContainer, 0.80f)
     val modeLabel = when (themePrefs.appearanceMode) {
-        AppearanceMode.SYSTEM -> if (effectiveDark) "Auto · Dark" else "Auto · Light"
+        AppearanceMode.SYSTEM -> stringResource(if (effectiveDark) R.string.settings_auto_dark else R.string.settings_auto_light)
         AppearanceMode.LIGHT -> stringResource(R.string.appearance_light)
         AppearanceMode.DARK -> stringResource(R.string.appearance_dark)
     }
 
     Surface(
-        shape = RoundedCornerShape(30.dp),
+        shape = CadenceShapes.cardLarge,
         color = previewContainer,
         modifier = Modifier
             .fillMaxWidth()
@@ -1060,21 +1081,21 @@ private fun PaletteSwatchCard(
     val swatchDotBorderColor = MaterialTheme.colorScheme.outlineVariant.opaqueOver(cardBg, 0.35f)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = CadenceShapes.card,
         color = cardBg,
         border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            BorderStroke(CadenceBorders.accentWidth, MaterialTheme.colorScheme.primary)
         } else {
-            BorderStroke(1.dp, outlineBorderColor)
+            BorderStroke(CadenceBorders.width, outlineBorderColor)
         },
         modifier = modifier
             .then(if (scale != 1.0f) Modifier.scale(scale) else Modifier)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(CadenceShapes.card)
             .clickable(onClick = onClick)
             .testTag("palette_${palette.id}")
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1139,10 +1160,9 @@ private fun PaletteSwatchCard(
                 )
                 Text(
                     text = palette.tagline,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.5.sp,
-                        letterSpacing = (-0.1).sp
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
+                        letterSpacing = (-0.2).sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1173,19 +1193,19 @@ private fun ArtworkShapeOptionCard(
     val idleBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.45f)
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = CadenceShapes.card,
         color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
         border = if (selected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            BorderStroke(CadenceBorders.accentWidth, MaterialTheme.colorScheme.primary)
         } else {
-            BorderStroke(1.dp, idleBorder)
+            BorderStroke(CadenceBorders.width, idleBorder)
         },
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(CadenceShapes.card)
             .clickable(onClick = onClick)
             .testTag("shape_${shape.id}")
     ) {

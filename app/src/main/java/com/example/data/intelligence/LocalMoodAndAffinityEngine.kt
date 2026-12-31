@@ -299,7 +299,7 @@ object LocalMoodAndAffinityEngine {
         artist = track.artist,
         genre = track.genre,
         folderName = track.folderName,
-        bpm = track.bpm,
+        bpm = track.resolvedBpm,
         codec = track.codec,
         mimeType = track.mimeType,
         bitDepth = track.bitDepth,
@@ -480,13 +480,15 @@ object LocalMoodAndAffinityEngine {
         nowMs: Long = System.currentTimeMillis(),
         localHourOfDay: Int = currentLocalHour(nowMs),
         maxLibraryPlays: Int = 10,
-        sessionSkippedIds: Set<String> = emptySet()
+        sessionSkippedIds: Set<String> = emptySet(),
+        historyProfile: ListeningHistoryProfile? = null
     ): TrackAffinityBreakdown = RecommendationCore.computeAffinityBreakdown(
         track = track,
         nowMs = nowMs,
         timeOfDay = TimeOfDayCategory.fromHour(localHourOfDay),
         maxLibraryPlays = maxLibraryPlays,
-        sessionSkipped = track.id in sessionSkippedIds
+        sessionSkipped = track.id in sessionSkippedIds,
+        historyProfile = historyProfile
     )
 
     /**
@@ -624,11 +626,6 @@ object LocalMoodAndAffinityEngine {
         return result
     }
 
-    private fun matchesAnyTerm(haystack: String, terms: List<String>): Boolean {
-        if (haystack.isEmpty()) return false
-        for (term in terms) {
-            if (haystack.contains(term)) return true
-        }
-        return false
-    }
+    private fun matchesAnyTerm(haystack: String, terms: List<String>): Boolean =
+        UnicodeWordMatcher.containsAnyWholeTerm(haystack, terms)
 }

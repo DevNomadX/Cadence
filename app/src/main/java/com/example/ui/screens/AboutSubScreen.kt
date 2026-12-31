@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -62,6 +61,9 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.ScallopedCircleShape
 import com.example.ui.theme.opaqueOver
@@ -101,7 +103,7 @@ internal fun resolveAppVersionName(context: Context): String {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
         info.versionName?.trim().orEmpty()
-    }.getOrDefault("").ifEmpty { "1.0.0" }
+    }.getOrDefault("").ifEmpty { "1.5.0" }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -188,8 +190,8 @@ internal fun AboutSubScreen(
                     .widthIn(max = 680.dp)
                     .testTag("about_subscreen_list"),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = CadenceSpacing.screenHorizontal,
+                    end = CadenceSpacing.screenHorizontal,
                     top = 20.dp,
                     bottom = navBarBottom + 24.dp
                 )
@@ -251,8 +253,6 @@ internal fun AboutSubScreen(
                         Text(
                             text = stringResource(R.string.about_tagline),
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
                                 letterSpacing = (-0.1).sp
                             ),
                             color = colorScheme.onSurfaceVariant,
@@ -284,7 +284,7 @@ internal fun AboutSubScreen(
                         AboutHairlineDivider(hairlineColor)
 
                         AboutInfoRow(
-                            icon = CadenceIcons.GraphicEq,
+                            icon = CadenceIcons.AudioFile,
                             overline = stringResource(R.string.about_engine_overline),
                             title = stringResource(R.string.about_engine_title),
                             subtitle = stringResource(R.string.about_engine_desc),
@@ -358,7 +358,7 @@ private fun AboutInfoRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = CadenceShapes.thumbnail,
             color = colorScheme.secondaryContainer,
             contentColor = colorScheme.onSecondaryContainer,
             modifier = Modifier.size(40.dp)
@@ -418,7 +418,7 @@ private fun AboutHairlineDivider(color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(0.5.dp)
+            .height(CadenceBorders.hairline)
             .background(color)
     )
 }
@@ -431,7 +431,7 @@ private fun AboutThirdPartyCreditsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         modifier = Modifier.testTag("about_licenses_dialog"),
         title = {
             Text(

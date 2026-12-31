@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,12 +84,14 @@ import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.HomeLoadingPlaceholder
 import com.example.ui.components.foundation.CadenceCircleActionButton
+import com.example.ui.components.foundation.CadenceSectionHeader
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.HomeUiState
 import com.example.ui.theme.CadenceBorders
 import com.example.ui.theme.CadenceMotion
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.LocalPerformanceMode
@@ -113,8 +116,7 @@ import kotlin.random.Random
 private val IdleHomeProgressFlow: StateFlow<PlaybackProgress> = MutableStateFlow(PlaybackProgress())
 
 private val BentoTileShape = CadenceShapes.card
-private val DailyPickCoverShape = CadenceShapes.cardCompact
-private val GalleryCoverShape = CadenceShapes.card
+private val ShelfCoverShape = CadenceShapes.card
 
 // Expressive geometric icon badge shapes for the 2x2 Bento Library Grid
 private val FavoritesBadgeShape = ScallopedCircleShape(lobes = 10, amplitudeFraction = 0.06f)
@@ -331,7 +333,7 @@ fun HomeScreen(
     onTogglePlayPause: () -> Unit,
     onSelectTrack: (Track, StableList<Track>) -> Unit,
     onPlayTracks: (List<Track>, Boolean) -> Unit,
-    onToggleFavorite: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
     onAddFolder: () -> Unit,
     onScanDevice: () -> Unit,
@@ -366,8 +368,12 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val greetingText = remember(currentHour) {
-        formatHomeGreeting(hourOfDay = currentHour)
+    val greetingText = when (((currentHour % 24) + 24) % 24) {
+        in 0..4 -> stringResource(R.string.home_greeting_late_night)
+        in 5..11 -> stringResource(R.string.home_greeting_morning)
+        in 12..16 -> stringResource(R.string.home_greeting_afternoon)
+        in 17..20 -> stringResource(R.string.home_greeting_evening)
+        else -> stringResource(R.string.home_greeting_night)
     }
     val highlightedGreeting = remember(greetingText, colorScheme.onBackground, colorScheme.primary) {
         formatHighlightedHomeGreeting(
@@ -400,7 +406,7 @@ fun HomeScreen(
     val hasActiveTrack = currentTrack != null
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomClearance = (if (hasActiveTrack) 168.dp else 104.dp) + navBarBottom
+    val bottomClearance = (if (hasActiveTrack) CadenceSpacing.bottomContentClearance else 108.dp) + navBarBottom
 
     Box(
         modifier = modifier
@@ -518,42 +524,19 @@ fun HomeScreen(
                             uiState.dailyPicks.distinctBy { it.id }
                         }
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sm),
                             modifier = Modifier.testTag("home_daily_picks_section")
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.home_daily_picks_title),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = DisplayFontFamily,
-                                        fontSize = 19.sp,
-                                        lineHeight = 24.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = (-0.2).sp
-                                    ),
-                                    color = colorScheme.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("home_daily_picks_header")
-                                )
-                                Text(
-                                    text = stringResource(R.string.home_daily_picks_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("home_daily_picks_subtitle")
-                                )
-                            }
+                            CadenceSectionHeader(
+                                title = stringResource(R.string.home_daily_picks_title),
+                                subtitle = stringResource(R.string.home_daily_picks_subtitle),
+                                headerTestTag = "home_daily_picks_header",
+                                subtitleTestTag = "home_daily_picks_subtitle"
+                            )
 
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal),
+                                horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.sm),
                                 modifier = Modifier.testTag("home_daily_picks_row")
                             ) {
                                 items(
@@ -565,11 +548,12 @@ fun HomeScreen(
                                     val clickHandler = remember(track.id, uiState.dailyPicks) {
                                         { onSelectTrack(track, uiState.dailyPicks) }
                                     }
-                                    HomeDailyPickTile(
+                                    HomeTrackShelfTile(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && isPlaying,
                                         artworkShape = artworkShape,
+                                        tagPrefix = "home_daily_pick",
                                         onClick = clickHandler
                                     )
                                 }
@@ -617,39 +601,32 @@ fun HomeScreen(
                     val totalCount = uiState.allTracks.size
 
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)
                     ) {
-                        Text(
-                            text = stringResource(R.string.home_your_library),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = DisplayFontFamily,
-                                fontSize = 19.sp,
-                                lineHeight = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.2).sp
-                            ),
-                            color = colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("home_your_library_header")
+                        CadenceSectionHeader(
+                            title = stringResource(R.string.home_your_library),
+                            headerTestTag = "home_your_library_header"
                         )
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = CadenceSpacing.screenHorizontal)
                                 .testTag("home_shortcuts_grid"),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)
                             ) {
                                 HomeLibraryBentoTile(
                                     title = stringResource(R.string.home_shortcut_liked),
-                                    subtitle = "$likedCount ${if (likedCount == 1) "song" else "songs"}",
+                                    subtitle = if (likedCount == 1) {
+                                        stringResource(R.string.home_count_songs_singular, likedCount)
+                                    } else {
+                                        stringResource(R.string.home_count_songs_plural, likedCount)
+                                    },
                                     icon = Icons.Rounded.Favorite,
                                     badgeShape = FavoritesBadgeShape,
                                     palette = bentoColors.favorites,
@@ -659,10 +636,10 @@ fun HomeScreen(
                                 )
                                 HomeLibraryBentoTile(
                                     title = stringResource(R.string.home_shortcut_most_played),
-                                    subtitle = if (mostPlayedCount > 0) {
-                                        "$mostPlayedCount ${if (mostPlayedCount == 1) "track" else "tracks"}"
-                                    } else {
-                                        "Top picks"
+                                    subtitle = when {
+                                        mostPlayedCount == 1 -> stringResource(R.string.home_count_tracks_singular, mostPlayedCount)
+                                        mostPlayedCount > 1 -> stringResource(R.string.home_count_tracks_plural, mostPlayedCount)
+                                        else -> stringResource(R.string.home_shortcut_top_picks)
                                     },
                                     icon = CadenceIcons.LocalFireDepartment,
                                     badgeShape = TopRotationBadgeShape,
@@ -675,14 +652,14 @@ fun HomeScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)
                             ) {
                                 HomeLibraryBentoTile(
                                     title = stringResource(R.string.home_shortcut_recent_added),
-                                    subtitle = if (recentAddedCount > 0) {
-                                        "$recentAddedCount ${if (recentAddedCount == 1) "new" else "fresh"}"
-                                    } else {
-                                        "Fresh adds"
+                                    subtitle = when {
+                                        recentAddedCount == 1 -> stringResource(R.string.home_count_added_singular, recentAddedCount)
+                                        recentAddedCount > 1 -> stringResource(R.string.home_count_added_plural, recentAddedCount)
+                                        else -> stringResource(R.string.home_shortcut_fresh_adds)
                                     },
                                     icon = CadenceIcons.LibraryAdd,
                                     badgeShape = NewAddsBadgeShape,
@@ -693,7 +670,11 @@ fun HomeScreen(
                                 )
                                 HomeLibraryBentoTile(
                                     title = stringResource(R.string.home_shortcut_shuffle_all),
-                                    subtitle = "$totalCount ${if (totalCount == 1) "song" else "songs"}",
+                                    subtitle = if (totalCount == 1) {
+                                        stringResource(R.string.home_count_songs_singular, totalCount)
+                                    } else {
+                                        stringResource(R.string.home_count_songs_plural, totalCount)
+                                    },
                                     icon = CadenceIcons.Shuffle,
                                     badgeShape = ShuffleBadgeShape,
                                     palette = bentoColors.shuffleAll,
@@ -706,33 +687,21 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Gallery-Grade "Recently Played" Shelf (140.dp rounded-24dp borderless covers)
+                // 4. Gallery-Grade "Recently Played" Shelf (140.dp rounded-22dp covers)
                 if (uiState.recentlyPlayed.isNotEmpty()) {
                     item(key = "home_recent_shelf", contentType = "home_recent_shelf") {
                         val distinctRecent = remember(uiState.recentlyPlayed) {
                             uiState.recentlyPlayed.distinctBy { it.id }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = stringResource(R.string.home_recently_played),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = (-0.2).sp
-                                ),
-                                color = colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .padding(horizontal = 20.dp)
-                                    .testTag("home_recently_played_header")
+                        Column(verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)) {
+                            CadenceSectionHeader(
+                                title = stringResource(R.string.home_recently_played),
+                                headerTestTag = "home_recently_played_header"
                             )
 
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal),
+                                horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.sm),
                                 modifier = Modifier.testTag("home_recent_row")
                             ) {
                                 items(
@@ -744,11 +713,12 @@ fun HomeScreen(
                                     val clickHandler = remember(track.id, uiState.recentlyPlayed) {
                                         { onSelectTrack(track, uiState.recentlyPlayed) }
                                     }
-                                    HomeGalleryRecentTile(
+                                    HomeTrackShelfTile(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && isPlaying,
                                         artworkShape = artworkShape,
+                                        tagPrefix = "home_recent",
                                         onClick = clickHandler
                                     )
                                 }
@@ -798,7 +768,7 @@ private fun HomeLibraryBentoTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .height(88.dp)
+            .heightIn(min = 88.dp)
             .clip(BentoTileShape)
             .clickable(
                 interactionSource = interaction,
@@ -809,11 +779,11 @@ private fun HomeLibraryBentoTile(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .background(gradient)
-                .padding(horizontal = 10.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Surface(
                 shape = badgeShape,
@@ -821,7 +791,7 @@ private fun HomeLibraryBentoTile(
                 contentColor = palette.iconTint,
                 modifier = Modifier
                     .testTag("${testTag}_icon")
-                    .size(44.dp)
+                    .size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -840,23 +810,19 @@ private fun HomeLibraryBentoTile(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = DisplayFontFamily,
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp,
                         fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         letterSpacing = (-0.25).sp
                     ),
                     color = palette.titleColor,
                     maxLines = 1,
-                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
-                        lineHeight = 15.sp
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = palette.subtitleColor,
                     maxLines = 1,
                     softWrap = false,
@@ -869,15 +835,15 @@ private fun HomeLibraryBentoTile(
 }
 
 /**
- * Sleek 136.dp M3 Expressive Daily Pick card (rounded-20.dp artwork with 1.dp hairline rim,
- * unclipped 1-line title, and unclipped 1-line artist subtitle).
+ * Unified 140.dp M3 Expressive track shelf tile used by both Daily Picks and Recently Played.
  */
 @Composable
-private fun HomeDailyPickTile(
+private fun HomeTrackShelfTile(
     track: Track,
     isCurrent: Boolean,
     isPlaying: Boolean,
     artworkShape: ExpressiveArtworkShape,
+    tagPrefix: String,
     onClick: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -887,136 +853,12 @@ private fun HomeDailyPickTile(
     val scale by animateFloatAsState(
         targetValue = if (!isLowEndMode && isPressed) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.76f, stiffness = 580f),
-        label = "home_daily_pick_tile_scale"
+        label = "${tagPrefix}_tile_scale"
     )
 
     Column(
         modifier = Modifier
-            .testTag("home_daily_pick_tile_${track.id}")
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .width(136.dp)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        Box(modifier = Modifier.size(136.dp)) {
-            Surface(
-                shape = DailyPickCoverShape,
-                color = Color.Transparent,
-                border = if (isCurrent) {
-                    BorderStroke(2.dp, colorScheme.primary)
-                } else {
-                    BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.35f))
-                },
-                modifier = Modifier
-                    .testTag("home_daily_pick_art_${track.id}")
-                    .fillMaxSize()
-            ) {
-                ExpressiveArtworkFrame(
-                    track = track,
-                    artworkShape = artworkShape,
-                    isPlaying = isPlaying,
-                    animateScale = false,
-                    decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                    shapeOverride = DailyPickCoverShape,
-                    showHairlineBorder = false,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            if (isCurrent) {
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                ) {
-                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)) {
-                        AudioPulseBars(
-                            isPlaying = isPlaying,
-                            tint = colorScheme.onPrimary,
-                            barHeight = 10.dp
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                lineHeight = 20.sp,
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.None
-                )
-            ),
-            color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_daily_pick_title_${track.id}")
-        )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodySmall.copy(
-                lineHeight = 18.sp,
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.None
-                )
-            ),
-            color = colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_daily_pick_artist_${track.id}")
-        )
-    }
-}
-
-/**
- * Gallery-grade borderless Recently Played tile:
- * 140.dp rounded-24.dp album cover with 1.dp hairline rim, bold 1-line title, muted 1-line artist.
- */
-@Composable
-private fun HomeGalleryRecentTile(
-    track: Track,
-    isCurrent: Boolean,
-    isPlaying: Boolean,
-    artworkShape: ExpressiveArtworkShape,
-    onClick: () -> Unit
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val isLowEndMode = LocalPerformanceMode.current
-    val interaction = remember { MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (!isLowEndMode && isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 580f),
-        label = "home_gallery_tile_scale"
-    )
-
-    Column(
-        modifier = Modifier
-            .testTag("home_recent_tile_${track.id}")
+            .testTag("${tagPrefix}_tile_${track.id}")
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -1031,15 +873,15 @@ private fun HomeGalleryRecentTile(
     ) {
         Box(modifier = Modifier.size(140.dp)) {
             Surface(
-                shape = GalleryCoverShape,
+                shape = ShelfCoverShape,
                 color = Color.Transparent,
                 border = if (isCurrent) {
-                    BorderStroke(2.dp, colorScheme.primary)
+                    BorderStroke(CadenceBorders.accentWidth, colorScheme.primary)
                 } else {
-                    BorderStroke(1.dp, colorScheme.onSurface.copy(alpha = 0.10f))
+                    BorderStroke(CadenceBorders.width, colorScheme.outlineVariant.copy(alpha = CadenceBorders.CARD_ALPHA))
                 },
                 modifier = Modifier
-                    .testTag("home_recent_art_${track.id}")
+                    .testTag("${tagPrefix}_art_${track.id}")
                     .fillMaxSize()
             ) {
                 ExpressiveArtworkFrame(
@@ -1048,7 +890,7 @@ private fun HomeGalleryRecentTile(
                     isPlaying = isPlaying,
                     animateScale = false,
                     decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                    shapeOverride = GalleryCoverShape,
+                    shapeOverride = ShelfCoverShape,
                     showHairlineBorder = false,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1091,7 +933,7 @@ private fun HomeGalleryRecentTile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("home_recent_title_${track.id}")
+                .testTag("${tagPrefix}_title_${track.id}")
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -1111,7 +953,7 @@ private fun HomeGalleryRecentTile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("home_recent_artist_${track.id}")
+                .testTag("${tagPrefix}_artist_${track.id}")
         )
     }
 }

@@ -2,6 +2,8 @@ package com.example.ui.components.foundation
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +18,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,12 +55,18 @@ fun CadenceCircleActionButton(
     enabled: Boolean = true,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(CadenceSpacing.minTouchTarget)
-            .clip(CadenceShapes.pill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Surface(
@@ -64,7 +74,10 @@ fun CadenceCircleActionButton(
             color = containerColor,
             contentColor = contentColor,
             border = border,
-            modifier = Modifier.size(visualSize)
+            modifier = Modifier
+                .size(visualSize)
+                .clip(CadenceShapes.pill)
+                .indication(interactionSource, ripple())
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -91,9 +104,11 @@ fun CadencePillActionButton(
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     border: BorderStroke? = null,
     visualHeight: Dp = 36.dp,
+    horizontalPadding: Dp = CadenceSpacing.sm,
     enabled: Boolean = true,
     testTag: String? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -101,8 +116,13 @@ fun CadencePillActionButton(
                 minWidth = CadenceSpacing.minTouchTarget,
                 minHeight = CadenceSpacing.minTouchTarget
             )
-            .clip(CadenceShapes.pill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Surface(
@@ -110,10 +130,13 @@ fun CadencePillActionButton(
             color = containerColor,
             contentColor = contentColor,
             border = border,
-            modifier = Modifier.height(visualHeight)
+            modifier = Modifier
+                .height(visualHeight)
+                .clip(CadenceShapes.pill)
+                .indication(interactionSource, ripple())
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = CadenceSpacing.sm),
+                modifier = Modifier.padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.xxs)
             ) {
@@ -205,6 +228,12 @@ fun CadenceSectionHeader(
     leadingIcon: ImageVector? = null,
     subtitle: String? = null,
     headerTestTag: String? = null,
+    subtitleTestTag: String? = null,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleLarge.copy(
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold
+    ),
+    trailingSpacing: Dp = CadenceSpacing.xxs,
     trailingContent: @Composable RowScope.() -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -229,15 +258,14 @@ fun CadenceSectionHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
+                style = titleStyle,
                 color = colorScheme.onBackground,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = if (headerTestTag != null) Modifier.testTag(headerTestTag) else Modifier
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (headerTestTag != null) Modifier.testTag(headerTestTag) else Modifier)
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -245,13 +273,14 @@ fun CadenceSectionHeader(
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (subtitleTestTag != null) Modifier.testTag(subtitleTestTag) else Modifier
                 )
             }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(trailingSpacing),
             content = trailingContent
         )
     }

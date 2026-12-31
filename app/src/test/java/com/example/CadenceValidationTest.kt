@@ -1277,77 +1277,87 @@ class CadenceValidationTest {
         var activeQuery by mutableStateOf("")
         var dispatchCount = 0
 
-        composeRule.setContent {
-            CadenceTheme(palette = ExpressivePalette.MATCHA, appearanceMode = AppearanceMode.LIGHT) {
-                val filtered = rememberFilteredTestTracks(sampleTracks, activeQuery)
-                LibraryScreen(
-                    uiState = LibraryUiState(
-                        allTracks = sampleTracks.toStableList(),
-                        displayedTracks = filtered.toStableList(),
-                        category = LibraryCategory.SONGS,
-                        searchQuery = activeQuery
-                    ),
-                    currentTrackId = null,
-                    isPlaying = false,
-                    artworkShape = ExpressiveArtworkShape.SQUIRCLE,
-                    onSelectTrack = { _, _ -> },
-                    onPlayTracks = { _, _ -> },
-                    onToggleFavorite = {},
-                    onSearchChange = {
-                        dispatchCount++
-                        activeQuery = it
-                    },
-                    onCategoryChange = {},
-                    onSortChange = {},
-                    onOpenDrillDown = {},
-                    onCloseDrillDown = {},
-                    onImportFiles = {},
-                    onAddFolder = {},
-                    onScanDevice = {},
-                    onRescanFolders = {},
-                    onPlayNext = {},
-                    onAddToQueue = {},
-                    onAddTrackToPlaylist = { _, _ -> },
-                    onRemoveTrackFromPlaylist = { _, _ -> },
-                    onCreatePlaylist = { _, _ -> },
-                    onRenamePlaylist = { _, _ -> },
-                    onDeletePlaylist = {},
-                    onPlayPlaylist = { _, _ -> },
-                    onRemoveTrack = {}
-                )
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.setContent {
+                CadenceTheme(palette = ExpressivePalette.MATCHA, appearanceMode = AppearanceMode.LIGHT) {
+                    val filtered = rememberFilteredTestTracks(sampleTracks, activeQuery)
+                    LibraryScreen(
+                        uiState = LibraryUiState(
+                            allTracks = sampleTracks.toStableList(),
+                            displayedTracks = filtered.toStableList(),
+                            category = LibraryCategory.SONGS,
+                            searchQuery = activeQuery
+                        ),
+                        currentTrackId = null,
+                        isPlaying = false,
+                        artworkShape = ExpressiveArtworkShape.SQUIRCLE,
+                        onSelectTrack = { _, _ -> },
+                        onPlayTracks = { _, _ -> },
+                        onToggleFavorite = {},
+                        onSearchChange = {
+                            dispatchCount++
+                            activeQuery = it
+                        },
+                        onCategoryChange = {},
+                        onSortChange = {},
+                        onOpenDrillDown = {},
+                        onCloseDrillDown = {},
+                        onImportFiles = {},
+                        onAddFolder = {},
+                        onScanDevice = {},
+                        onRescanFolders = {},
+                        onPlayNext = {},
+                        onAddToQueue = {},
+                        onAddTrackToPlaylist = { _, _ -> },
+                        onRemoveTrackFromPlaylist = { _, _ -> },
+                        onCreatePlaylist = { _, _ -> },
+                        onRenamePlaylist = { _, _ -> },
+                        onDeletePlaylist = {},
+                        onPlayPlaylist = { _, _ -> },
+                        onRemoveTrack = {}
+                    )
+                }
             }
+
+            composeRule.mainClock.advanceTimeByFrame()
+
+            // Clear button hidden while query is empty
+            composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
+
+            // Typing updates text immediately and reveals trailing X before debounce fires
+            composeRule.onNodeWithTag("library_search_input").performTextInput("zzzz_missing")
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNodeWithTag("library_search_clear_button").assertIsDisplayed()
+            assertEquals("Debounce should defer ViewModel dispatch during rapid typing", 0, dispatchCount)
+
+            // After 150ms debounce window, empty search state renders with one-tap Clear Search CTA
+            composeRule.mainClock.advanceTimeBy(200L)
+            composeRule.waitForIdle()
+            assertEquals("zzzz_missing", activeQuery)
+            composeRule.onNodeWithText("No songs match \"zzzz_missing\"").assertIsDisplayed()
+            composeRule.onNodeWithTag("empty_search_clear_button").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+
+            assertEquals("", activeQuery)
+            composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("track_row_${sampleTracks.first().id}").assertIsDisplayed()
+
+            // Trailing X clears search in a single tap as well
+            composeRule.onNodeWithTag("library_search_input").performTextInput("Solstice")
+            composeRule.mainClock.advanceTimeBy(200L)
+            composeRule.waitForIdle()
+            assertEquals("Solstice", activeQuery)
+
+            composeRule.onNodeWithTag("library_search_clear_button").performClick()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            assertEquals("", activeQuery)
+            composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
         }
-
-        // Clear button hidden while query is empty
-        composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
-
-        // Typing updates text immediately and reveals trailing X before debounce fires
-        composeRule.onNodeWithTag("library_search_input").performTextInput("zzzz_missing")
-        composeRule.onNodeWithTag("library_search_clear_button").assertIsDisplayed()
-        assertEquals("Debounce should defer ViewModel dispatch during rapid typing", 0, dispatchCount)
-
-        // After 150ms debounce window, empty search state renders with one-tap Clear Search CTA
-        composeRule.mainClock.advanceTimeBy(200L)
-        composeRule.waitForIdle()
-        assertEquals("zzzz_missing", activeQuery)
-        composeRule.onNodeWithText("No songs match \"zzzz_missing\"").assertIsDisplayed()
-        composeRule.onNodeWithTag("empty_search_clear_button").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals("", activeQuery)
-        composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("track_row_${sampleTracks.first().id}").assertIsDisplayed()
-
-        // Trailing X clears search in a single tap as well
-        composeRule.onNodeWithTag("library_search_input").performTextInput("Solstice")
-        composeRule.mainClock.advanceTimeBy(200L)
-        composeRule.waitForIdle()
-        assertEquals("Solstice", activeQuery)
-
-        composeRule.onNodeWithTag("library_search_clear_button").performClick()
-        composeRule.waitForIdle()
-        assertEquals("", activeQuery)
-        composeRule.onNodeWithTag("library_search_clear_button").assertDoesNotExist()
     }
 
     private fun rememberFilteredTestTracks(tracks: List<Track>, query: String): List<Track> =

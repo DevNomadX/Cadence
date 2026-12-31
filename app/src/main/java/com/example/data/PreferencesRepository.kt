@@ -136,13 +136,15 @@ class PreferencesRepository(private val context: Context) {
         val LEGACY_MIGRATED = booleanPreferencesKey("room_migration_v1_done")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val SCAN_ALL_FOLDERS = booleanPreferencesKey("scan_all_folders_enabled")
+        val DISCOVER_REFRESH_NONCE = intPreferencesKey("discover_refresh_nonce")
+        val TOTAL_LISTENING_MS = longPreferencesKey("total_listening_ms")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.cadenceDataStore.data.catch { error ->
         if (error is IOException || error is CorruptionException) {
             emit(emptyPreferences())
         } else {
-            emit(emptyPreferences())
+            throw error
         }
     }
 
@@ -276,6 +278,43 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setScanAllFoldersEnabled(enabled: Boolean) {
         context.cadenceDataStore.edit { it[Keys.SCAN_ALL_FOLDERS] = enabled }
+    }
+
+    val discoverRefreshNonceFlow: Flow<Int> = safeDataFlow.map { prefs ->
+        val raw = prefs.safeGet(Keys.DISCOVER_REFRESH_NONCE)
+        val sync = runCatching {
+            syncThemePrefs.getInt(SYNC_KEY_DISCOVER_REFRESH_NONCE, 0)
+        }.getOrDefault(0)
+        val resolved = (raw ?: sync).coerceAtLeast(0)
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_DISCOVER_REFRESH_NONCE)) {
+            syncThemePrefs.edit()
+                .putInt(SYNC_KEY_DISCOVER_REFRESH_NONCE, resolved)
+                .apply()
+        }
+        resolved
+    }.distinctUntilChanged()
+
+    suspend fun setDiscoverRefreshNonce(nonce: Int) {
+        val safeNonce = nonce.coerceAtLeast(0)
+        syncThemePrefs.edit()
+            .putInt(SYNC_KEY_DISCOVER_REFRESH_NONCE, safeNonce)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.DISCOVER_REFRESH_NONCE] = safeNonce }
+    }
+
+    val totalListeningMsFlow: Flow<Long> = safeDataFlow
+        .map { prefs -> (prefs.safeGet(Keys.TOTAL_LISTENING_MS) ?: 0L).coerceAtLeast(0L) }
+        .distinctUntilChanged()
+
+    suspend fun getTotalListeningMs(): Long =
+        (safeDataFlow.first().safeGet(Keys.TOTAL_LISTENING_MS) ?: 0L).coerceAtLeast(0L)
+
+    suspend fun addListeningTimeMs(deltaMs: Long) {
+        if (deltaMs <= 0L) return
+        context.cadenceDataStore.edit { prefs ->
+            val current = (prefs[Keys.TOTAL_LISTENING_MS] ?: 0L).coerceAtLeast(0L)
+            prefs[Keys.TOTAL_LISTENING_MS] = current + deltaMs
+        }
     }
 
     suspend fun getMinTrackDurationSec(): Int =
@@ -413,6 +452,15 @@ class PreferencesRepository(private val context: Context) {
         internal const val SYNC_KEY_ARTWORK_COLORS = "artwork_colors_enabled"
         internal const val SYNC_KEY_BLUR_EFFECTS = "blur_effects_enabled"
         internal const val SYNC_KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+        internal const val SYNC_KEY_DISCOVER_REFRESH_NONCE = "discover_refresh_nonce"
+
+        fun readStartupDiscoverRefreshNonce(context: Context): Int = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getInt(SYNC_KEY_DISCOVER_REFRESH_NONCE, 0).coerceAtLeast(0)
+        }.getOrDefault(0)
 
         private fun isDeviceLowRam(context: Context): Boolean {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

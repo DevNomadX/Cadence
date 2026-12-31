@@ -155,7 +155,6 @@ fun SwipeableHeroArtwork(
             if (prevHintAlpha > 0.04f) {
                 SwipeSkipHintBadge(
                     icon = CadenceIcons.SkipPrevious,
-                    contentDescription = stringResource(R.string.action_previous),
                     alpha = prevHintAlpha,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -165,7 +164,6 @@ fun SwipeableHeroArtwork(
             if (nextHintAlpha > 0.04f) {
                 SwipeSkipHintBadge(
                     icon = CadenceIcons.SkipNext,
-                    contentDescription = stringResource(R.string.action_next),
                     alpha = nextHintAlpha,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -202,7 +200,6 @@ fun SwipeableHeroArtwork(
 @Composable
 private fun SwipeSkipHintBadge(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
     alpha: Float,
     modifier: Modifier = Modifier
 ) {
@@ -225,7 +222,7 @@ private fun SwipeSkipHintBadge(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
-                contentDescription = contentDescription,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(20.dp)
             )

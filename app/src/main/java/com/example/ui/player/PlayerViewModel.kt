@@ -28,16 +28,23 @@ import com.example.data.intelligence.DiscoverSection
 import com.example.data.intelligence.DiscoverTuneConfig
 import com.example.data.intelligence.ListeningInsights
 import com.example.data.intelligence.LocalMoodAndAffinityEngine
+import com.example.data.intelligence.MixFlowSequencer
 import com.example.data.intelligence.MoodSmartPlaylist
 import com.example.data.intelligence.MusicIntelligenceEngine
 import com.example.data.intelligence.MusicIntelligenceOutput
+import com.example.data.intelligence.PlayEventHistoryAnalyzer
+import com.example.data.intelligence.PlayEventRecord
 import com.example.data.intelligence.PlaybackSignal
 import com.example.data.intelligence.RawPlaybackEvent
 import com.example.data.intelligence.RecommendationCore
 import com.example.data.intelligence.RecommendationSnapshotRepository
 import com.example.data.intelligence.RoutineMix
 import com.example.data.intelligence.SignalType
+import com.example.data.intelligence.SongRadioBuilder
 import com.example.data.intelligence.TimeOfDayCategory
+import com.example.data.intelligence.TrackFeatureMatrix
+import com.example.data.intelligence.TrackFeedbackDecay
+import com.example.data.intelligence.TrackFeedbackRecord
 import com.example.data.intelligence.currentLocalDayOfWeek
 import com.example.data.intelligence.currentLocalEpochDay
 import com.example.data.library.FolderScopeMatcher
@@ -48,6 +55,7 @@ import com.example.data.library.SelectedFoldersWatcher
 import com.example.data.lyrics.LyricsUiState
 import com.example.data.lyrics.OfflineLyricsLoader
 import com.example.data.toStableList
+import com.example.data.toStableMap
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackProgress
 import com.example.ui.theme.AppearanceMode
@@ -78,6 +86,14 @@ import java.util.concurrent.atomic.AtomicLong
 data class SleepTimerState(
     val option: SleepTimerOption = SleepTimerOption.OFF,
     val remainingMs: Long? = null
+)
+
+@Immutable
+data class UndoSnackbarEvent(
+    val id: Long,
+    val message: String,
+    val actionLabel: String,
+    val onUndo: () -> Unit
 )
 
 @Keep
@@ -206,7 +222,6 @@ class PlayerViewModel private constructor(
     )
 
     private val intelligenceEngine = MusicIntelligenceEngine()
-    private val recentSkippedTrackIds = ArrayDeque<String>()
     private val tuneSessionCounter = AtomicLong(0L)
 
     private val sleepTimerFlow = MutableStateFlow(SleepTimerState())
@@ -217,7 +232,9 @@ class PlayerViewModel private constructor(
     private val _smartPlaylistState = MutableStateFlow(SmartPlaylistUiState())
     val smartPlaylistState: StateFlow<SmartPlaylistUiState> = _smartPlaylistState.asStateFlow()
 
-    private val discoverRefreshNonceFlow = MutableStateFlow(0)
+    private val discoverRefreshNonceFlow = MutableStateFlow(
+        PreferencesRepository.readStartupDiscoverRefreshNonce(application)
+    )
     private val discoverTuneConfigFlow = MutableStateFlow(DiscoverTuneConfig())
     private val activeTuneSessionIdFlow = MutableStateFlow<String?>(null)
     private val currentEpochDayFlow = MutableStateFlow(currentLocalEpochDay())
@@ -237,6 +254,9 @@ class PlayerViewModel private constructor(
     private val activePlaylistTracksFlow = MutableStateFlow<List<Track>>(emptyList())
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _undoSnackbar = MutableStateFlow<UndoSnackbarEvent?>(null)
+    val undoSnackbar: StateFlow<UndoSnackbarEvent?> = _undoSnackbar.asStateFlow()
 
     val playlistsState: StateFlow<StableList<PlaylistSummary>> = libraryRepo.playlistsFlow
         .map { it.toStableList() }
@@ -265,6 +285,7 @@ class PlayerViewModel private constructor(
     private var playlistObserveJob: Job? = null
     private var lyricsLoadJob: Job? = null
     private var backgroundEnrichmentJob: Job? = null
+    private var audioAnalysisJob: Job? = null
     private var startupSyncCompleted: Boolean = false
 
     private val selectedFoldersWatcher = SelectedFoldersWatcher(
@@ -281,20 +302,9 @@ class PlayerViewModel private constructor(
     private val playbackController: PlaybackController = PlaybackController(
         context = application,
         scope = viewModelScope,
-        onTrackPlayStarted = { trackId ->
-            viewModelScope.launch(Dispatchers.IO) {
-                libraryRepo.recordTrackPlay(trackId)
-                preferencesRepo.savePlaybackPosition(trackId, 0L)
-            }
-        },
         onQueueChanged = { ids ->
             viewModelScope.launch(Dispatchers.IO) {
                 libraryRepo.saveQueueTrackIds(ids)
-            }
-        },
-        onPositionCheckpoint = { trackId, posMs ->
-            viewModelScope.launch(Dispatchers.IO) {
-                preferencesRepo.savePlaybackPosition(trackId, posMs)
             }
         },
         onPlaybackError = { message ->
@@ -305,11 +315,6 @@ class PlayerViewModel private constructor(
                 playbackController.pause()
                 sleepTimerFlow.value = SleepTimerState(SleepTimerOption.OFF, null)
                 showSnackbar("Paused at end of track")
-            }
-        },
-        onPlaybackSignalEvent = { rawEvent ->
-            viewModelScope.launch(Dispatchers.IO) {
-                handlePlaybackSignalEvent(rawEvent)
             }
         }
     )
@@ -552,15 +557,13 @@ class PlayerViewModel private constructor(
             .distinctBy { it.id }
 
         val nowMs = System.currentTimeMillis()
-        val signals = libraryRepo.recentSignalsSnapshot()
 
         // Lock Daily Picks strictly once per YYYY-MM-DD calendar day (up to 6 distinct tracks)
         val dailyPicks = libraryRepo.recommendationSnapshots.ensureDailyPicksLocked(
             dateKey = dateKey,
             eligibleTracks = eligible,
             epochDay = epochDay,
-            nowMs = nowMs,
-            signals = signals
+            nowMs = nowMs
         ).toStableList()
 
         val recentlyPlayed = eligible
@@ -587,7 +590,6 @@ class PlayerViewModel private constructor(
         val eligibleIds = eligible.mapTo(HashSet(eligible.size * 2)) { it.id }
         val rawMoodCollections = RecommendationCore.buildMoodPlaylists(
             tracks = eligible,
-            signals = signals,
             nowMs = nowMs,
             maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE
         )
@@ -639,13 +641,38 @@ class PlayerViewModel private constructor(
         )
     }.distinctUntilChanged()
 
+    private data class DiscoverFilterAndHistory(
+        val minDurSec: Int,
+        val legacyTotalListeningMs: Long,
+        val playEvents: List<PlayEventRecord>,
+        val historyHeardMs: Long,
+        val feedback: List<TrackFeedbackRecord>
+    )
+
+    private val discoverFilterAndListeningFlow = combine(
+        minDurationForDiscoverFlow,
+        preferencesRepo.totalListeningMsFlow,
+        libraryRepo.playEventsFlow,
+        libraryRepo.totalHeardMsFlow,
+        libraryRepo.trackFeedbackFlow
+    ) { minDurSec, totalListeningMs, playEvents, historyHeardMs, feedback ->
+        DiscoverFilterAndHistory(
+            minDurSec = minDurSec,
+            legacyTotalListeningMs = totalListeningMs,
+            playEvents = playEvents,
+            historyHeardMs = historyHeardMs,
+            feedback = feedback
+        )
+    }.distinctUntilChanged()
+
     val discoverState: StateFlow<DiscoverUiState> = combine(
         libraryRepo.allTracksFlow,
         currentTrackIdForDiscoverFlow,
-        minDurationForDiscoverFlow,
+        discoverFilterAndListeningFlow,
         discoverContextTriggerFlow,
         discoverTuneConfigFlow
-    ) { rawTracks, currentTrackId, minDurSec, trigger, tuneConfig ->
+    ) { rawTracks, currentTrackId, filterAndHistory, trigger, tuneConfig ->
+        val minDurSec = filterAndHistory.minDurSec
         val minDurMs = minDurSec.coerceAtLeast(0) * 1000L
         val eligibleTracks = (if (minDurMs > 0L) {
             rawTracks.filter { it.durationMs >= minDurMs }
@@ -655,8 +682,21 @@ class PlayerViewModel private constructor(
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
 
-        val skippedSnapshot = synchronized(recentSkippedTrackIds) { recentSkippedTrackIds.toList() }
         val nowMs = System.currentTimeMillis()
+        val maskById = HashMap<String, Int>(eligibleTracks.size * 2)
+        for (t in eligibleTracks) {
+            maskById[t.id] = TrackFeatureMatrix.encodeCategoryBitmask(t)
+        }
+        val historyProfile = PlayEventHistoryAnalyzer.buildProfile(
+            events = filterAndHistory.playEvents,
+            trackCategoryMaskById = maskById,
+            nowMs = nowMs
+        )
+        val totalListeningMs = PlayEventHistoryAnalyzer.resolveEffectiveListeningMs(
+            historyHeardMs = filterAndHistory.historyHeardMs,
+            fallbackMeasuredMs = filterAndHistory.legacyTotalListeningMs,
+            historyEventCount = historyProfile.eventCount
+        )
         val eligibleIds = eligibleTracks.mapTo(HashSet(eligibleTracks.size * 2)) { it.id }
         val dateKey = trigger.dateKey
         val nonce = trigger.nonce
@@ -666,12 +706,19 @@ class PlayerViewModel private constructor(
             val feed = intelligenceEngine.generateDiscoverFeed(
                 libraryTracks = eligibleTracks,
                 currentTrackId = currentTrackId,
-                skippedTrackIds = skippedSnapshot,
                 nowMs = nowMs,
                 shuffleNonce = nonce,
                 maxTracksPerSection = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
-                tuneConfig = tuneConfig
+                tuneConfig = tuneConfig,
+                totalListeningMs = totalListeningMs,
+                historyProfile = historyProfile
             )
+
+            val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(filterAndHistory.feedback, nowMs)
+            val unsuppressedTracks = eligibleTracks.filterNot {
+                TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
+            }
+            val candidatePool = if (unsuppressedTracks.isNotEmpty()) unsuppressedTracks else eligibleTracks
 
             // Lock all Context-Aware Routine Mixes in Room under distinct "${dateKey}_${routineId}" session keys
             val lockedRoutineMixes = libraryRepo.recommendationSnapshots.ensureRoutineMixesLocked(
@@ -680,7 +727,12 @@ class PlayerViewModel private constructor(
                 eligibleTrackIds = eligibleIds,
                 refreshNonce = nonce,
                 nowMs = nowMs
-            ).toStableList()
+            ).map { mix ->
+                val filtered = mix.tracks.filterNot {
+                    TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
+                }
+                mix.copy(tracks = MixFlowSequencer.orderSmoothly(filtered).toStableList())
+            }.filter { it.tracks.isNotEmpty() }.toStableList()
 
             // Lock all Mood Playlists in Room (up to 10 distinct tracks per sessionId)
             val lockedMoodPlaylists = feed.moodPlaylists.mapNotNull { moodPl ->
@@ -690,8 +742,12 @@ class PlayerViewModel private constructor(
                     candidateTrackIds = moodPl.tracks.map { it.id },
                     eligibleTrackIds = eligibleIds,
                     nowMs = nowMs
-                )
-                if (lockedTracks.isEmpty()) null else moodPl.copy(tracks = lockedTracks.toStableList())
+                ).filterNot { TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties) }
+                if (lockedTracks.isEmpty()) {
+                    null
+                } else {
+                    moodPl.copy(tracks = MixFlowSequencer.orderSmoothly(lockedTracks).toStableList())
+                }
             }.toStableList()
 
             // Lock all Discover sections (Made for You, Smart Mix / Tune Mix, Rediscover, etc.) up to 10 tracks
@@ -700,19 +756,44 @@ class PlayerViewModel private constructor(
                     DiscoverCategory.MADE_FOR_YOU -> "made_for_you:$dateKey:r$nonce:$tuneSignature"
                     DiscoverCategory.SMART_MIX -> trigger.activeTuneSessionId
                         ?: "smart_mix:$dateKey:r$nonce:$tuneSignature"
+                    DiscoverCategory.CONTINUE_THE_VIBE ->
+                        "discover:${section.category.id}:${feed.anchorTrackId ?: "none"}:$dateKey:r$nonce"
                     else -> "discover:${section.category.id}:$dateKey:r$nonce"
                 }
-                val lockedTracks = libraryRepo.recommendationSnapshots.ensureSessionLocked(
+                val rawLocked = libraryRepo.recommendationSnapshots.ensureSessionLocked(
                     sessionId = sessionId,
                     contextKey = section.category.id,
                     candidateTrackIds = section.tracks.map { it.id },
                     eligibleTrackIds = eligibleIds,
                     nowMs = nowMs
                 )
-                section.copy(tracks = lockedTracks.toStableList())
+                val visibleTracks = rawLocked.filterNot {
+                    TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
+                }
+                val anchorTrack = feed.anchorTrackId?.let { id ->
+                    candidatePool.firstOrNull { it.id == id } ?: eligibleTracks.firstOrNull { it.id == id }
+                }
+                val orderedTracks = MixFlowSequencer.orderSmoothly(
+                    tracks = visibleTracks,
+                    anchorTrack = if (section.category == DiscoverCategory.CONTINUE_THE_VIBE) anchorTrack else null
+                )
+                val rebuiltCues = intelligenceEngine.buildTrackCuesForLockedSection(
+                    category = section.category,
+                    lockedTracks = orderedTracks,
+                    libraryTracks = eligibleTracks,
+                    anchorTrackId = feed.anchorTrackId,
+                    nowMs = nowMs,
+                    tuneConfig = tuneConfig,
+                    shuffleNonce = nonce,
+                    playEvents = filterAndHistory.playEvents
+                )
+                section.copy(
+                    tracks = orderedTracks.toStableList(),
+                    trackCues = rebuiltCues.toStableMap()
+                )
             }.toStableList()
 
-            val liveInsights = RecommendationCore.computeListeningInsights(eligibleTracks)
+            val liveInsights = RecommendationCore.computeListeningInsights(eligibleTracks, totalListeningMs)
 
             DiscoverUiState(
                 allTracks = eligibleTracks.toStableList(),
@@ -736,7 +817,7 @@ class PlayerViewModel private constructor(
                 sections = StableList(),
                 moodPlaylists = StableList(),
                 anchorTrackTitle = null,
-                insights = RecommendationCore.computeListeningInsights(eligibleTracks),
+                insights = RecommendationCore.computeListeningInsights(eligibleTracks, totalListeningMs),
                 tuneConfig = tuneConfig,
                 isInitialLibraryLoaded = true,
                 refreshCount = nonce,
@@ -761,6 +842,13 @@ class PlayerViewModel private constructor(
         )
 
     init {
+        viewModelScope.launch {
+            preferencesRepo.discoverRefreshNonceFlow.collect { persistedNonce ->
+                if (persistedNonce > discoverRefreshNonceFlow.value) {
+                    discoverRefreshNonceFlow.value = persistedNonce
+                }
+            }
+        }
         viewModelScope.launch {
             resolveStartupOnboardingGate()
             preferencesRepo.hasCompletedOnboarding.collect { completed ->
@@ -794,6 +882,9 @@ class PlayerViewModel private constructor(
             viewModelScope.launch {
                 withContext(Dispatchers.IO) {
                     libraryRepo.ensureInitialized()
+                    runCatching { libraryRepo.recommendationSnapshots.pruneOldSnapshots() }
+                    runCatching { libraryRepo.prunePlayEvents() }
+                    runCatching { libraryRepo.pruneTrackFeedback() }
                 }
                 val savedFolders = libraryRepo.getSavedFoldersOnce()
                 val scanAll = preferencesRepo.isScanAllFoldersEnabled()
@@ -815,6 +906,21 @@ class PlayerViewModel private constructor(
                 }
                 scheduleStage2Enrichment()
             }
+            viewModelScope.launch {
+                var wasScanning = false
+                libraryRepo.scanState
+                    .map { it.isScanning }
+                    .distinctUntilChanged()
+                    .collect { scanning ->
+                        if (scanning) {
+                            wasScanning = true
+                            audioAnalysisJob?.cancel()
+                        } else if (wasScanning && startupSyncCompleted) {
+                            wasScanning = false
+                            scheduleAudioAnalysis()
+                        }
+                    }
+            }
         }
     }
 
@@ -828,6 +934,9 @@ class PlayerViewModel private constructor(
         val latestDateKey = RecommendationSnapshotRepository.formatDateKey(nowMs)
         if (currentDateKeyFlow.value != latestDateKey) {
             currentDateKeyFlow.value = latestDateKey
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { libraryRepo.recommendationSnapshots.pruneOldSnapshots(nowMs) }
+            }
         }
         val latestSlot = computeTimeContextSlot(nowMs)
         if (currentTimeContextSlotFlow.value != latestSlot) {
@@ -838,6 +947,7 @@ class PlayerViewModel private constructor(
             viewModelScope.launch {
                 syncSelectedFoldersInBackground()
             }
+            scheduleAudioAnalysis()
         }
     }
 
@@ -870,6 +980,15 @@ class PlayerViewModel private constructor(
         backgroundEnrichmentJob?.cancel()
         backgroundEnrichmentJob = viewModelScope.launch(Dispatchers.IO) {
             libraryRepo.runBackgroundEnrichment()
+            scheduleAudioAnalysis()
+        }
+    }
+
+    private fun scheduleAudioAnalysis() {
+        if (libraryRepo.scanState.value.isScanning) return
+        if (audioAnalysisJob?.isActive == true) return
+        audioAnalysisJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching { libraryRepo.runBackgroundAudioAnalysis() }
         }
     }
 
@@ -960,30 +1079,12 @@ class PlayerViewModel private constructor(
     }
 
     fun nextTrack() {
-        // Early-skip evaluation (< min(25%, 45s) after >= 5s) is routed through PlaybackController -> SignalProcessor
+        // Early-skip evaluation (< min(25%, 45s) after >= 5s) is handled by CadencePlaybackService.
         playbackController.next()
     }
 
-    private suspend fun handlePlaybackSignalEvent(event: RawPlaybackEvent): PlaybackSignal? {
-        val signal = libraryRepo.processPlaybackEvent(event) ?: return null
-        if (signal.type == SignalType.EARLY_SKIP_PENALTY) {
-            recordSkippedTrack(signal.trackId)
-        }
-        return signal
-    }
-
     internal suspend fun recordPlaybackSignalForTest(event: RawPlaybackEvent): PlaybackSignal? =
-        handlePlaybackSignalEvent(event)
-
-    private fun recordSkippedTrack(trackId: String) {
-        synchronized(recentSkippedTrackIds) {
-            recentSkippedTrackIds.remove(trackId)
-            recentSkippedTrackIds.addFirst(trackId)
-            while (recentSkippedTrackIds.size > 10) {
-                recentSkippedTrackIds.removeLast()
-            }
-        }
-    }
+        libraryRepo.processPlaybackEvent(event)
 
     fun previousTrack() = playbackController.previous()
 
@@ -1525,7 +1626,11 @@ class PlayerViewModel private constructor(
 
     fun refreshDiscoverFeed() {
         activeTuneSessionIdFlow.value = null
-        discoverRefreshNonceFlow.value += 1
+        val nextNonce = discoverRefreshNonceFlow.value + 1
+        discoverRefreshNonceFlow.value = nextNonce
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { preferencesRepo.setDiscoverRefreshNonce(nextNonce) }
+        }
     }
 
     fun updateDiscoverTuneConfig(config: DiscoverTuneConfig) {
@@ -1588,8 +1693,7 @@ class PlayerViewModel private constructor(
                     tuneConfig = newConfig,
                     seedTrackId = seedId,
                     nowMs = nowMs,
-                    timeOfDay = timeOfDay,
-                    signals = libraryRepo.recentSignalsSnapshot()
+                    timeOfDay = timeOfDay
                 )
                 activeTuneSessionIdFlow.value = sessionId
                 _smartPlaylistState.value = _smartPlaylistState.value.copy(
@@ -1720,6 +1824,60 @@ class PlayerViewModel private constructor(
         _snackbarMessage.value = null
     }
 
+    fun clearUndoSnackbar() {
+        _undoSnackbar.value = null
+    }
+
+    fun startSongRadio(seedTrack: Track) {
+        viewModelScope.launch {
+            val (allTracks, playEvents, feedback) = withContext(Dispatchers.IO) {
+                Triple(
+                    libraryRepo.getAllTracksOnce(),
+                    libraryRepo.getRecentPlayEventsOnce(),
+                    libraryRepo.trackFeedbackFlow.first()
+                )
+            }
+            val radio = withContext(Dispatchers.Default) {
+                SongRadioBuilder.buildRadio(
+                    seedTrack = seedTrack,
+                    libraryTracks = allTracks,
+                    playEvents = playEvents,
+                    feedback = feedback
+                )
+            }
+            val queue = listOf(seedTrack) + radio.tracks
+            playbackController.setQueue(
+                tracks = queue,
+                startIndex = 0,
+                startPositionMs = 0L,
+                autoPlay = true
+            )
+            withContext(Dispatchers.IO) {
+                libraryRepo.saveQueueTrackIds(queue.map { it.id })
+            }
+            showSnackbar("Playing radio from \"${seedTrack.title}\"")
+        }
+    }
+
+    fun markLessLikeThis(track: Track) {
+        viewModelScope.launch {
+            libraryRepo.markLessLikeThis(track.id)
+            _undoSnackbar.value = UndoSnackbarEvent(
+                id = System.nanoTime(),
+                message = "We'll show less like \"${track.title}\"",
+                actionLabel = "Undo",
+                onUndo = { undoLessLikeThis(track) }
+            )
+        }
+    }
+
+    fun undoLessLikeThis(track: Track) {
+        viewModelScope.launch {
+            libraryRepo.undoLessLikeThis(track.id)
+            showSnackbar("Restored \"${track.title}\" in recommendations")
+        }
+    }
+
     private fun showSnackbar(message: String) {
         _snackbarMessage.value = message
     }
@@ -1728,6 +1886,7 @@ class PlayerViewModel private constructor(
         super.onCleared()
         selectedFoldersWatcher.stop()
         backgroundEnrichmentJob?.cancel()
+        audioAnalysisJob?.cancel()
         sleepTimerJob?.cancel()
         playlistObserveJob?.cancel()
         lyricsLoadJob?.cancel()

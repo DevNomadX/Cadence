@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
@@ -37,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +58,7 @@ import com.example.data.Track
 import com.example.data.formatDuration
 import com.example.data.formatFileSize
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
@@ -154,12 +155,12 @@ fun QueueSheetContent(
                 val removeClick = remember(index, onRemoveItem) { { onRemoveItem(index) } }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = CadenceShapes.cardCompact,
                     color = if (isCurrent) activeRowColor else idleRowColor,
                     modifier = Modifier
                         .cadenceAnimateItem(this, animateQueueItems)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(CadenceShapes.cardCompact)
                         .clickable(onClick = rowClick)
                         .testTag("queue_item_$index")
                 ) {
@@ -211,7 +212,7 @@ fun QueueSheetContent(
                                 if (index > 0) {
                                     IconButton(
                                         onClick = moveUpClick,
-                                        modifier = Modifier.size(width = 40.dp, height = 48.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.KeyboardArrowUp,
@@ -224,7 +225,7 @@ fun QueueSheetContent(
                                 if (index < queueTracks.lastIndex) {
                                     IconButton(
                                         onClick = moveDownClick,
-                                        modifier = Modifier.size(width = 40.dp, height = 48.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -236,7 +237,7 @@ fun QueueSheetContent(
                                 }
                                 IconButton(
                                     onClick = removeClick,
-                                    modifier = Modifier.size(width = 40.dp, height = 48.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
@@ -258,12 +259,14 @@ fun QueueSheetContent(
 fun TrackActionsSheetContent(
     track: Track,
     artworkShape: ExpressiveArtworkShape,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onShowDetails: () -> Unit,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onShowDetails: (() -> Unit)? = null,
     playbackSpeed: Float? = null,
     onSelectPlaybackSpeed: ((Float) -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onLessLikeThis: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromLibrary: (() -> Unit)? = null
 ) {
@@ -308,36 +311,60 @@ fun TrackActionsSheetContent(
             }
         }
 
-        SheetActionItem(
-            icon = CadenceIcons.QueuePlayNext,
-            label = stringResource(R.string.action_play_next),
-            onClick = onPlayNext
-        )
-        SheetActionItem(
-            icon = CadenceIcons.QueueMusic,
-            label = stringResource(R.string.action_add_to_queue),
-            onClick = onAddToQueue
-        )
-        SheetActionItem(
-            icon = CadenceIcons.PlaylistAdd,
-            label = stringResource(R.string.action_add_to_playlist),
-            onClick = onAddToPlaylist
-        )
+        if (onStartRadio != null) {
+            SheetActionItem(
+                icon = CadenceIcons.Radio,
+                label = stringResource(R.string.action_start_radio),
+                modifier = Modifier.testTag("track_action_start_radio"),
+                onClick = onStartRadio
+            )
+        }
+        if (onPlayNext != null) {
+            SheetActionItem(
+                icon = CadenceIcons.QueuePlayNext,
+                label = stringResource(R.string.action_play_next),
+                onClick = onPlayNext
+            )
+        }
+        if (onAddToQueue != null) {
+            SheetActionItem(
+                icon = CadenceIcons.QueueMusic,
+                label = stringResource(R.string.action_add_to_queue),
+                onClick = onAddToQueue
+            )
+        }
+        if (onAddToPlaylist != null) {
+            SheetActionItem(
+                icon = CadenceIcons.PlaylistAdd,
+                label = stringResource(R.string.action_add_to_playlist),
+                onClick = onAddToPlaylist
+            )
+        }
         if (playbackSpeed != null && onSelectPlaybackSpeed != null) {
             PlaybackSpeedSelectorCard(
                 currentSpeed = playbackSpeed,
                 onSelectSpeed = onSelectPlaybackSpeed
             )
         }
-        SheetActionItem(
-            icon = Icons.Outlined.Info,
-            label = stringResource(R.string.action_track_info),
-            onClick = onShowDetails
-        )
+        if (onShowDetails != null) {
+            SheetActionItem(
+                icon = Icons.Outlined.Info,
+                label = stringResource(R.string.action_track_info),
+                onClick = onShowDetails
+            )
+        }
+        if (onLessLikeThis != null) {
+            SheetActionItem(
+                icon = CadenceIcons.ThumbDownOutline,
+                label = stringResource(R.string.action_less_like_this),
+                modifier = Modifier.testTag("track_action_less_like_this"),
+                onClick = onLessLikeThis
+            )
+        }
         if (onRemoveFromPlaylist != null) {
             SheetActionItem(
                 icon = CadenceIcons.DeleteOutline,
-                label = "Remove from playlist",
+                label = stringResource(R.string.action_remove_from_playlist),
                 onClick = onRemoveFromPlaylist
             )
         }
@@ -403,11 +430,11 @@ fun AddToPlaylistSheetContent(
                 ) { pl ->
                     val selectClick = remember(pl.id, onSelectPlaylist) { { onSelectPlaylist(pl.id) } }
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = CadenceShapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(CadenceShapes.medium)
                             .clickable(onClick = selectClick)
                     ) {
                         Row(
@@ -495,6 +522,7 @@ private fun SheetActionItem(
     icon: ImageVector,
     label: String,
     subtitle: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val badgeBg = MaterialTheme.colorScheme.primaryContainer.opaqueOver(
@@ -502,11 +530,11 @@ private fun SheetActionItem(
         0.72f
     )
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = CadenceShapes.cardCompact,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(CadenceShapes.cardCompact)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -559,7 +587,7 @@ private fun PlaybackSpeedSelectorCard(
     val borderColor = MaterialTheme.colorScheme.outlineVariant.opaqueOver(cardBg, 0.85f)
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = CadenceShapes.cardCompact,
         color = cardBg,
         modifier = Modifier
             .fillMaxWidth()
@@ -621,7 +649,8 @@ private fun PlaybackSpeedSelectorCard(
                         color = if (selected) MaterialTheme.colorScheme.primary else idleChipBg,
                         border = if (selected) null else BorderStroke(1.dp, borderColor),
                         modifier = Modifier
-                            .height(40.dp)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onClick)
                             .testTag("overflow_speed_$label")
@@ -660,7 +689,7 @@ fun PlaylistNameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         title = {
             Text(text = title, style = MaterialTheme.typography.headlineSmall)
         },
@@ -669,8 +698,8 @@ fun PlaylistNameDialog(
                 value = name,
                 onValueChange = { name = it },
                 singleLine = true,
-                placeholder = { Text("Playlist name") },
-                shape = RoundedCornerShape(16.dp),
+                placeholder = { Text(stringResource(R.string.playlist_name_placeholder)) },
+                shape = CadenceShapes.row,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("playlist_name_input")
@@ -692,7 +721,7 @@ fun PlaylistNameDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )
@@ -712,7 +741,7 @@ fun TrackDetailsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         title = {
             Text(
                 text = track.title,
@@ -723,19 +752,19 @@ fun TrackDetailsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailRow("Artist", track.artist)
-                DetailRow("Album", track.album)
-                if (track.genre.isNotBlank()) DetailRow("Genre", track.genre)
-                DetailRow("Duration", formatDuration(track.durationMs))
-                DetailRow("Format", formatStr)
-                DetailRow("Size", formatFileSize(track.fileSizeBytes))
-                DetailRow("Folder", track.folderPath.ifBlank { track.folderName })
-                DetailRow("Plays", track.playCount.toString())
+                DetailRow(stringResource(R.string.detail_artist), track.artist)
+                DetailRow(stringResource(R.string.detail_album), track.album)
+                if (track.genre.isNotBlank()) DetailRow(stringResource(R.string.detail_genre), track.genre)
+                DetailRow(stringResource(R.string.detail_duration), formatDuration(track.durationMs))
+                DetailRow(stringResource(R.string.detail_format), formatStr)
+                DetailRow(stringResource(R.string.detail_size), formatFileSize(track.fileSizeBytes))
+                DetailRow(stringResource(R.string.detail_folder), track.folderPath.ifBlank { track.folderName })
+                DetailRow(stringResource(R.string.detail_plays), track.playCount.toString())
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done")
+                Text(stringResource(R.string.action_done))
             }
         }
     )

@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ColorScheme
@@ -36,11 +36,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +55,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.AudioQualityTier
@@ -66,6 +76,9 @@ import com.example.data.formatDuration
 import com.example.playback.PlaybackProgress
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.LocalPerformanceMode
@@ -77,8 +90,8 @@ import kotlinx.coroutines.flow.map
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val HeroCardShape = RoundedCornerShape(28.dp)
-private val HeroPlayButtonShape = RoundedCornerShape(15.dp)
+private val HeroCardShape = CadenceShapes.cardLarge
+private val HeroPlayButtonShape = CadenceShapes.small
 
 @Immutable
 internal data class HomeHeroColors(
@@ -154,7 +167,10 @@ internal fun HomeJumpBackInHeroCard(
 ) {
     val isLowEndMode = LocalPerformanceMode.current
     val showHiFiBadge = track.isLosslessFormat || track.isHiRes
-    val hiFiBadgeLabel = stringResource(R.string.badge_hifi_short)
+    val hiFiBadgeLabel = resolveHomeHeroFormatBadge(
+        track = track,
+        fallbackHiFi = stringResource(R.string.badge_hifi_short)
+    )
 
     val playInteraction = remember { MutableInteractionSource() }
     val isPlayPressed by playInteraction.collectIsPressedAsState()
@@ -172,7 +188,7 @@ internal fun HomeJumpBackInHeroCard(
         Surface(
             shape = HeroCardShape,
             color = heroColors.cardSurface,
-            border = BorderStroke(0.75.dp, heroColors.cardBorder),
+            border = BorderStroke(CadenceBorders.width, heroColors.cardBorder),
             modifier = Modifier
                 .testTag("home_continue_card")
                 .fillMaxWidth()
@@ -200,13 +216,13 @@ internal fun HomeJumpBackInHeroCard(
                                 shape = CircleShape,
                                 color = heroColors.hifiPillContainer,
                                 modifier = Modifier
-                                    .height(22.dp)
+                                    .heightIn(min = 22.dp)
                                     .testTag("home_hero_hifi_badge")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
                                     Icon(
                                         imageVector = CadenceIcons.GraphicEq,
@@ -219,11 +235,8 @@ internal fun HomeJumpBackInHeroCard(
                                     Text(
                                         text = hiFiBadgeLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = MonoFontFamily,
-                                            fontSize = 10.sp,
-                                            lineHeight = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.6.sp
+                                            lineHeight = 12.sp
                                         ),
                                         color = heroColors.hifiPillText,
                                         maxLines = 1,
@@ -391,6 +404,17 @@ private fun HomeHeroWavyProgressBar(
     onSeek: (Float) -> Unit
 ) {
     val isLowEndMode = LocalPerformanceMode.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val progressState = if (isActiveTab) {
         progressFlow.collectAsStateWithLifecycle()
     } else {
@@ -407,7 +431,7 @@ private fun HomeHeroWavyProgressBar(
         )
     }
 
-    val phaseState = if (isPlaying && isActiveTab && !isLowEndMode) {
+    val phaseState = if (isPlaying && isActiveTab && isResumed && !isLowEndMode) {
         val transition = rememberInfiniteTransition(label = "home_hero_wave_phase")
         transition.animateFloat(
             initialValue = 0f,
@@ -423,12 +447,27 @@ private fun HomeHeroWavyProgressBar(
     }
 
     val wavePath = remember { Path() }
+    val scrubberDesc = stringResource(R.string.scrubber_cd)
 
     Canvas(
         modifier = Modifier
             .testTag("home_continue_progress")
             .fillMaxWidth()
-            .height(24.dp)
+            .heightIn(min = 48.dp)
+            .semantics {
+                contentDescription = scrubberDesc
+                val snap = progressState?.value ?: progressFlow.value
+                val total = snap.durationMs.takeIf { it > 0L } ?: trackDurationMs.coerceAtLeast(1L)
+                val live = (snap.positionMs.coerceIn(0L, total).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = (dragFractionState.value ?: live).coerceIn(0f, 1f),
+                    range = 0f..1f
+                )
+                setProgress { target ->
+                    onSeek(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
             .pointerInput(onSeek) {
                 detectTapGestures { offset ->
                     val thumbPad = 7.dp.toPx()

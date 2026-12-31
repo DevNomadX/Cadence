@@ -426,6 +426,8 @@ class LocalAiMoodAndAffinityTest {
         composeRule.onNodeWithTag("library_mood_filter_row").assertIsDisplayed()
         composeRule.onNodeWithTag("track_row_lib_night").assertIsDisplayed()
         composeRule.onNodeWithTag("track_row_lib_acoustic").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_results_list")
+            .performScrollToNode(hasTestTag("track_row_lib_upbeat"))
         composeRule.onNodeWithTag("track_row_lib_upbeat").assertIsDisplayed()
 
         // Tap "Late Night" pill -> only lateNightFlac remains

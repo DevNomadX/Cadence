@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +65,7 @@ import com.example.data.ThemePreferences
 import com.example.ui.components.ambientAuraBackdrop
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.CadenceBorders
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.ExpressivePalette
@@ -262,7 +264,7 @@ private fun OnboardingWelcomeStep(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal, vertical = 12.dp)
             .testTag("onboarding_step_1"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -305,14 +307,11 @@ private fun OnboardingWelcomeStep(
         Text(
             text = stringResource(R.string.onboarding_step1_subtitle),
             style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
                 letterSpacing = (-0.15).sp
             ),
             color = colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
@@ -338,7 +337,7 @@ private fun OnboardingWelcomeStep(
             OnboardingHairline(hairlineColor)
 
             OnboardingFeatureHighlightRow(
-                icon = CadenceIcons.GraphicEq,
+                icon = CadenceIcons.Waves,
                 title = stringResource(R.string.onboarding_feature_hifi_title),
                 subtitle = stringResource(R.string.onboarding_feature_hifi_desc),
                 testTag = "onboarding_feature_hifi"
@@ -400,8 +399,7 @@ private fun OnboardingFeatureHighlightRow(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -420,7 +418,7 @@ private fun OnboardingHairline(color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(0.5.dp)
+            .height(CadenceBorders.hairline)
             .background(color)
     )
 }
@@ -440,15 +438,16 @@ private fun OnboardingBottomControls(
                 onClick = onGetStarted,
                 shape = CircleShape,
                 modifier = modifier
-                    .height(54.dp)
+                    .heightIn(min = 54.dp)
                     .testTag("onboarding_get_started_button")
             ) {
                 Text(
                     text = stringResource(R.string.onboarding_cta_get_started),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -464,14 +463,15 @@ private fun OnboardingBottomControls(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(0.38f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("onboarding_back_button")
                 ) {
                     Text(
                         text = stringResource(R.string.action_back),
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -480,15 +480,16 @@ private fun OnboardingBottomControls(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(0.62f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("onboarding_continue_button")
                 ) {
                     Text(
                         text = stringResource(R.string.onboarding_cta_continue),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -505,14 +506,15 @@ private fun OnboardingBottomControls(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(0.36f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("onboarding_back_button")
                 ) {
                     Text(
                         text = stringResource(R.string.action_back),
                         style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        softWrap = false
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -521,15 +523,16 @@ private fun OnboardingBottomControls(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(0.64f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("onboarding_start_listening_button")
                 ) {
                     Text(
                         text = stringResource(R.string.onboarding_cta_start_listening),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

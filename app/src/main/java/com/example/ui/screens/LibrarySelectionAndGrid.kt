@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,7 +59,9 @@ import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
+import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.opaqueOver
 
 /**
  * Pure helper computing responsive album grid column count from available width.
@@ -91,7 +94,7 @@ internal fun LibraryAlbumGridRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = CadenceSpacing.md),
+            .padding(horizontal = CadenceSpacing.screenHorizontal),
         horizontalArrangement = Arrangement.spacedBy(CadenceSpacing.sm)
     ) {
         albumsInRow.forEach { group ->
@@ -121,6 +124,8 @@ private fun AlbumGridCard(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val performanceMode = LocalPerformanceMode.current
+    val albumDecodePx = if (performanceMode) 256 else 384
     Surface(
         onClick = onClick,
         shape = CadenceShapes.card,
@@ -136,7 +141,7 @@ private fun AlbumGridCard(
             verticalArrangement = Arrangement.spacedBy(CadenceSpacing.xs)
         ) {
             Surface(
-                shape = CadenceShapes.row,
+                shape = CadenceShapes.small,
                 color = colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -147,8 +152,8 @@ private fun AlbumGridCard(
                     artworkShape = artworkShape,
                     isPlaying = false,
                     animateScale = false,
-                    decodeSizePx = 384,
-                    shapeOverride = CadenceShapes.row,
+                    decodeSizePx = albumDecodePx,
+                    shapeOverride = CadenceShapes.small,
                     showHairlineBorder = false,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -216,8 +221,11 @@ internal fun LibrarySelectionTopBar(
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val selectionBarColor = remember(colorScheme.primaryContainer, colorScheme.background) {
+        colorScheme.primaryContainer.opaqueOver(colorScheme.background, 0.90f)
+    }
     Surface(
-        color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+        color = selectionBarColor,
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
@@ -261,14 +269,15 @@ internal fun LibrarySelectionTopBar(
                 Surface(
                     onClick = onToggleSelectAll,
                     shape = CircleShape,
-                    color = colorScheme.surface.copy(alpha = 0.72f),
+                    color = colorScheme.surface.opaqueOver(selectionBarColor, 0.85f),
                     border = BorderStroke(CadenceBorders.width, colorScheme.outlineVariant.copy(alpha = CadenceBorders.CARD_ALPHA)),
                     modifier = Modifier
                         .padding(end = CadenceSpacing.xs)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("library_selection_select_all_button")
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -350,7 +359,7 @@ private fun SelectionActionPill(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
@@ -419,7 +428,7 @@ internal fun SwipeableLibraryTrackContainer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = CadenceSpacing.md)
+                    .padding(horizontal = CadenceSpacing.screenHorizontal)
                     .clip(CadenceShapes.cardCompact)
                     .background(bgColor)
                     .padding(horizontal = CadenceSpacing.lg),
@@ -432,7 +441,7 @@ internal fun SwipeableLibraryTrackContainer(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.action_play_next),
+                            contentDescription = null,
                             tint = fgColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -458,7 +467,7 @@ internal fun SwipeableLibraryTrackContainer(
                         )
                         Icon(
                             imageVector = CadenceIcons.QueueMusic,
-                            contentDescription = stringResource(R.string.action_add_to_queue),
+                            contentDescription = null,
                             tint = fgColor,
                             modifier = Modifier.size(20.dp)
                         )

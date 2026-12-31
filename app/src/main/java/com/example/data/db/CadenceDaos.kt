@@ -140,6 +140,50 @@ interface TrackDao {
     @Query("UPDATE tracks SET language = :language WHERE id = :trackId")
     suspend fun updateTrackLanguage(trackId: String, language: String)
 
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE isUserImported = 1
+          AND analysisVersion < :currentVersion
+          AND localUriString IS NOT NULL
+          AND TRIM(localUriString) != ''
+        ORDER BY lastPlayedAt DESC, dateAdded DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getTracksPendingAudioAnalysis(currentVersion: Int, limit: Int): List<TrackEntity>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM tracks
+        WHERE isUserImported = 1
+          AND analysisVersion < :currentVersion
+          AND localUriString IS NOT NULL
+          AND TRIM(localUriString) != ''
+        """
+    )
+    fun observePendingAudioAnalysisCount(currentVersion: Int): Flow<Int>
+
+    @Query(
+        """
+        UPDATE tracks
+        SET estimatedBpm = :estimatedBpm,
+            bpmConfidence = :bpmConfidence,
+            loudness = :loudness,
+            brightness = :brightness,
+            analysisVersion = :analysisVersion
+        WHERE id = :trackId
+        """
+    )
+    suspend fun updateTrackAudioAnalysis(
+        trackId: String,
+        estimatedBpm: Int,
+        bpmConfidence: Float,
+        loudness: Float,
+        brightness: Float,
+        analysisVersion: Int
+    )
+
     @Query("DELETE FROM tracks WHERE id = :trackId")
     suspend fun deleteTrackById(trackId: String)
 
@@ -226,8 +270,26 @@ interface PlaylistDao {
     @Query("SELECT trackId FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
     suspend fun getPlaylistTrackIdsOrdered(playlistId: Long): List<String>
 
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC")
+    suspend fun getPlaylistTrackEntitiesOrdered(playlistId: Long): List<PlaylistTrackEntity>
+
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun clearPlaylistTracks(playlistId: Long)
+
+    @Transaction
+    suspend fun removeTrackAndCompact(playlistId: Long, trackId: String) {
+        removeTrackFromPlaylist(playlistId, trackId)
+        val remaining = getPlaylistTrackEntitiesOrdered(playlistId)
+        clearPlaylistTracks(playlistId)
+        if (remaining.isNotEmpty()) {
+            insertPlaylistTracks(
+                remaining.mapIndexed { idx, entry ->
+                    entry.copy(position = idx)
+                }
+            )
+        }
+        touchPlaylist(playlistId, System.currentTimeMillis())
+    }
 
     @Transaction
     suspend fun replacePlaylistTracks(playlistId: Long, trackIds: List<String>) {
@@ -333,6 +395,12 @@ interface RecommendationSnapshotDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertDailyPicksItemsIgnore(items: List<DailyPicksSnapshotItemEntity>)
+
+    @Query("DELETE FROM daily_picks_snapshots WHERE dateKey = :dateKey")
+    suspend fun deleteDailyPicksSnapshot(dateKey: String)
+
+    @Query("DELETE FROM daily_picks_snapshots WHERE createdAtMs < :olderThanMs")
+    suspend fun pruneExpiredDailyPicks(olderThanMs: Long)
 
     @Query("DELETE FROM daily_picks_snapshots WHERE dateKey != :keepDateKey")
     suspend fun pruneDailyPicksExcept(keepDateKey: String)
@@ -463,6 +531,102 @@ interface RecommendationSnapshotDao {
     companion object {
         const val DAILY_PICKS_MAX_ITEMS: Int = 6
         const val SESSION_SNAPSHOT_MAX_ITEMS: Int = 10
+    }
+}
+
+@Dao
+interface PlayEventDao {
+
+    @Query("SELECT * FROM play_events ORDER BY startedAt DESC, id DESC")
+    fun observeAllEvents(): Flow<List<PlayEventEntity>>
+
+    @Query("SELECT * FROM play_events WHERE startedAt >= :sinceMs ORDER BY startedAt DESC, id DESC")
+    fun observeEventsSince(sinceMs: Long): Flow<List<PlayEventEntity>>
+
+    @Query("SELECT * FROM play_events WHERE startedAt >= :sinceMs ORDER BY startedAt DESC, id DESC")
+    suspend fun getEventsSince(sinceMs: Long): List<PlayEventEntity>
+
+    @Query("SELECT COALESCE(SUM(heardMs), 0) FROM play_events")
+    fun observeTotalHeardMs(): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(heardMs), 0) FROM play_events")
+    suspend fun getTotalHeardMsOnce(): Long
+
+    @Query("SELECT COUNT(*) FROM play_events")
+    suspend fun getEventCount(): Int
+
+    @Insert
+    suspend fun insertPlayEvent(event: PlayEventEntity): Long
+
+    @Query("DELETE FROM play_events WHERE startedAt < :cutoffMs")
+    suspend fun pruneOlderThan(cutoffMs: Long): Int
+
+    @Query(
+        """
+        DELETE FROM play_events
+        WHERE id NOT IN (
+            SELECT id FROM play_events
+            ORDER BY startedAt DESC, id DESC
+            LIMIT :maxRows
+        )
+        """
+    )
+    suspend fun pruneExcessRows(maxRows: Int): Int
+
+    @Transaction
+    suspend fun insertAndPrune(
+        event: PlayEventEntity,
+        cutoffMs: Long,
+        maxRows: Int = MAX_ROWS
+    ): Long {
+        val id = insertPlayEvent(event)
+        pruneOlderThan(cutoffMs)
+        if (getEventCount() > maxRows) {
+            pruneExcessRows(maxRows)
+        }
+        return id
+    }
+
+    @Transaction
+    suspend fun pruneToRetention(
+        cutoffMs: Long,
+        maxRows: Int = MAX_ROWS
+    ) {
+        pruneOlderThan(cutoffMs)
+        if (getEventCount() > maxRows) {
+            pruneExcessRows(maxRows)
+        }
+    }
+
+    companion object {
+        const val RETENTION_DAYS: Long = 180L
+        const val RETENTION_MS: Long = RETENTION_DAYS * 24L * 60L * 60L * 1000L
+        const val MAX_ROWS: Int = 20_000
+    }
+}
+
+@Dao
+interface TrackFeedbackDao {
+
+    @Query("SELECT * FROM track_feedback ORDER BY createdAtMs DESC")
+    fun observeAllFeedback(): Flow<List<TrackFeedbackEntity>>
+
+    @Query("SELECT * FROM track_feedback ORDER BY createdAtMs DESC")
+    suspend fun getAllFeedbackOnce(): List<TrackFeedbackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFeedback(feedback: TrackFeedbackEntity)
+
+    @Query("DELETE FROM track_feedback WHERE trackId = :trackId")
+    suspend fun deleteFeedback(trackId: String)
+
+    @Query("DELETE FROM track_feedback WHERE createdAtMs < :cutoffMs")
+    suspend fun pruneOlderThan(cutoffMs: Long): Int
+
+    companion object {
+        const val KIND_LESS_LIKE_THIS: String = "less_like_this"
+        const val RETENTION_DAYS: Long = 180L
+        const val RETENTION_MS: Long = RETENTION_DAYS * 24L * 60L * 60L * 1000L
     }
 }
 

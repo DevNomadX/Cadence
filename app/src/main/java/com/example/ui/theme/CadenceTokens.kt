@@ -51,12 +51,15 @@ object CadenceSpacing {
  */
 @Immutable
 object CadenceRadii {
+    val micro: Dp = 6.dp
     val extraSmall: Dp = 10.dp
     val thumbnail: Dp = 12.dp
     val small: Dp = 14.dp
     val row: Dp = 16.dp
+    val medium: Dp = 18.dp
     val cardCompact: Dp = 20.dp
     val card: Dp = 22.dp
+    val cardMedium: Dp = 24.dp
     val cardLarge: Dp = 28.dp
     val sheetTop: Dp = 32.dp
     val extraLarge: Dp = 36.dp
@@ -69,16 +72,24 @@ object CadenceRadii {
 @Immutable
 object CadenceShapes {
     val pill: Shape = CircleShape
+    val micro: RoundedCornerShape = RoundedCornerShape(CadenceRadii.micro)
+    val badge: RoundedCornerShape = RoundedCornerShape(CadenceRadii.extraSmall)
     val thumbnail: RoundedCornerShape = RoundedCornerShape(CadenceRadii.thumbnail)
+    val small: RoundedCornerShape = RoundedCornerShape(CadenceRadii.small)
     val row: RoundedCornerShape = RoundedCornerShape(CadenceRadii.row)
+    val medium: RoundedCornerShape = RoundedCornerShape(CadenceRadii.medium)
     val cardCompact: RoundedCornerShape = RoundedCornerShape(CadenceRadii.cardCompact)
     val card: RoundedCornerShape = RoundedCornerShape(CadenceRadii.card)
+    val cardMedium: RoundedCornerShape = RoundedCornerShape(CadenceRadii.cardMedium)
     val cardLarge: RoundedCornerShape = RoundedCornerShape(CadenceRadii.cardLarge)
+    val sheetTopCompact: RoundedCornerShape = RoundedCornerShape(
+        topStart = CadenceRadii.cardLarge,
+        topEnd = CadenceRadii.cardLarge
+    )
     val sheetTop: RoundedCornerShape = RoundedCornerShape(
         topStart = CadenceRadii.sheetTop,
         topEnd = CadenceRadii.sheetTop
     )
-    val badge: RoundedCornerShape = RoundedCornerShape(CadenceRadii.extraSmall)
 }
 
 /**

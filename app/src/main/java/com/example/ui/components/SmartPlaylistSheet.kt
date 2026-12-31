@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -59,6 +58,7 @@ import com.example.data.Track
 import com.example.data.formatDuration
 import com.example.data.intelligence.MusicIntelligenceOutput
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
@@ -78,10 +78,10 @@ private val SMART_MOOD_OPTIONS = listOf(
     MoodOption("upbeat", "Upbeat")
 )
 
-private val PreviewArtworkShape = RoundedCornerShape(12.dp)
-private val MixHeaderCardShape = RoundedCornerShape(22.dp)
-private val BalanceCardShape = RoundedCornerShape(20.dp)
-private val PreviewRowShape = RoundedCornerShape(16.dp)
+private val PreviewArtworkShape = CadenceShapes.thumbnail
+private val MixHeaderCardShape = CadenceShapes.card
+private val BalanceCardShape = CadenceShapes.cardCompact
+private val PreviewRowShape = CadenceShapes.row
 
 internal fun formatSmartMixSubtitle(
     output: MusicIntelligenceOutput,
@@ -168,9 +168,9 @@ fun SmartPlaylistSheetContent(
 
     val isTuned = selectedMood != null || normalizedEnergy != null || abs(discoveryBalance - 0.5f) >= 0.05f
     val balanceSummary = when {
-        discoveryBalance <= 0.32f -> "Familiar"
-        discoveryBalance >= 0.68f -> "Fresh"
-        else -> "Balanced"
+        discoveryBalance <= 0.32f -> stringResource(R.string.smart_balance_familiar)
+        discoveryBalance >= 0.68f -> stringResource(R.string.smart_balance_fresh)
+        else -> stringResource(R.string.smart_balance_balanced)
     }
 
     val resolvedTracks = remember(output, trackLookup) {
@@ -764,7 +764,7 @@ private fun SmartMixPreviewTrackRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = track.title.ifBlank { "Untitled Track" },
+                    text = track.title.ifBlank { stringResource(R.string.track_untitled) },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colorScheme.onSurface,
@@ -772,7 +772,7 @@ private fun SmartMixPreviewTrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = track.artist.ifBlank { "Unknown Artist" },
+                    text = track.artist.ifBlank { stringResource(R.string.track_unknown_artist) },
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                     maxLines = 1,

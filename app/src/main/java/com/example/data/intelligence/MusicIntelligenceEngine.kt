@@ -144,7 +144,7 @@ class MusicIntelligenceEngine {
                     put("artist", t.artist)
                     put("album", t.album)
                     put("genre", t.genre.ifBlank { t.genreTag })
-                    put("bpm", t.bpm)
+                    put("bpm", t.resolvedBpm)
                     put("durationMs", t.durationMs)
                     put("playCount", t.playCount)
                     put("completedPlayCount", t.completedPlayCount)
@@ -230,7 +230,9 @@ class MusicIntelligenceEngine {
         shuffleNonce: Int = 0,
         maxTracksPerSection: Int = 10,
         tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
-        localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
+        localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
+        totalListeningMs: Long = 0L,
+        historyProfile: ListeningHistoryProfile? = null
     ): DiscoverFeed = DiscoverFeedGenerator(this).generate(
         libraryTracks = libraryTracks,
         currentTrackId = currentTrackId,
@@ -239,21 +241,43 @@ class MusicIntelligenceEngine {
         shuffleNonce = shuffleNonce,
         maxTracksPerSection = maxTracksPerSection,
         tuneConfig = tuneConfig,
-        localHourOfDay = localHourOfDay
+        localHourOfDay = localHourOfDay,
+        totalListeningMs = totalListeningMs,
+        historyProfile = historyProfile
+    )
+
+    fun buildTrackCuesForLockedSection(
+        category: DiscoverCategory,
+        lockedTracks: List<Track>,
+        libraryTracks: List<Track>,
+        anchorTrackId: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
+        shuffleNonce: Int = 0,
+        playEvents: List<PlayEventRecord> = emptyList()
+    ): Map<String, String> = DiscoverFeedGenerator(this).buildTrackCuesForLockedTracks(
+        category = category,
+        lockedTracks = lockedTracks,
+        libraryTracks = libraryTracks,
+        anchorTrackId = anchorTrackId,
+        nowMs = nowMs,
+        tuneConfig = tuneConfig,
+        shuffleNonce = shuffleNonce,
+        playEvents = playEvents
     )
 
     internal fun effectiveBpmFor(track: Track): Int =
-        if (track.bpm > 0) track.bpm.coerceIn(45, 200)
-        else inferBpm(track.genre, track.title, track.album, track.durationMs)
+        if (track.resolvedBpm > 0) track.resolvedBpm.coerceIn(45, 200) else 0
 
     internal fun energyLevelFor(bpm: Int): String = when {
+        bpm <= 0 -> "unknown"
         bpm < 90 -> "low"
         bpm <= 116 -> "medium"
         else -> "high"
     }
 
     internal fun moodVectorFor(track: Track): Map<String, Double> =
-        computeTrackMoodVector(track.genre, track.title, track.album, effectiveBpmFor(track))
+        computeTrackMoodVector(track.genre, track.title, track.album, effectiveBpmFor(track), track.artist)
 
     internal fun moodSimilarity(a: Map<String, Double>, b: Map<String, Double>): Double =
         cosineMoodSimilarity(a, b)
@@ -306,9 +330,9 @@ class MusicIntelligenceEngine {
             val isHiFi = obj.optBoolean("isHiFi", false)
 
             val inferred = rawBpm <= 0
-            val effectiveBpm = if (inferred) inferBpm(genre, title, album, durationMs) else rawBpm.coerceIn(45, 200)
+            val effectiveBpm = if (inferred) 0 else rawBpm.coerceIn(45, 200)
             val tempoDesc = classifyTempoDescriptor(effectiveBpm)
-            val moodScores = computeTrackMoodVector(genre, title, album, effectiveBpm)
+            val moodScores = computeTrackMoodVector(genre, title, album, effectiveBpm, artist)
             val primaryMood = moodScores.maxByOrNull { it.value }?.key ?: "calm"
 
             candidates += CandidateTrack(
@@ -338,7 +362,7 @@ class MusicIntelligenceEngine {
 
         val seedTrack = seedTrackId?.let { id -> candidates.firstOrNull { it.id == id } }
         val normalizedTargetMood = normalizeRequestedMood(rawTargetMood, timeOfDay, seedTrack)
-        val anchorBpm = seedTrack?.bpm ?: when (energyFilter) {
+        val anchorBpm = seedTrack?.bpm?.takeIf { it > 0 } ?: when (energyFilter) {
             "low" -> 76
             "medium" -> 102
             "high" -> 128
@@ -361,6 +385,7 @@ class MusicIntelligenceEngine {
             val energyBonus = if (energyFilter != null) {
                 val trackEnergy = energyLevelFor(c.bpm)
                 when {
+                    trackEnergy == "unknown" -> 0.0
                     trackEnergy == energyFilter -> 0.16
                     (energyFilter == "low" && trackEnergy == "high") ||
                         (energyFilter == "high" && trackEnergy == "low") -> -0.22
@@ -372,19 +397,32 @@ class MusicIntelligenceEngine {
             val moodAlignment = (targetAffinity * 0.50 + seedMoodSimilarity * 0.30 + timeAffinity * 0.20 + energyBonus)
                 .coerceIn(0.0, 1.0)
 
-            // 2. Tempo & Flow Continuity (22%)
-            val bpmDelta = abs(c.bpm - anchorBpm)
-            val tempoContinuity = when {
-                bpmDelta <= 8 -> 1.0
-                bpmDelta <= 15 -> 0.88 - ((bpmDelta - 8) * 0.015)
-                bpmDelta <= 30 -> 0.72 - ((bpmDelta - 15) * 0.02)
-                else -> (0.42 - ((bpmDelta - 30) * 0.008)).coerceAtLeast(0.15)
+            // 2. Tempo & Flow Continuity (22%) — neutral when either BPM is unknown
+            val hasBothBpms = c.bpm > 0 && anchorBpm > 0
+            val bpmDelta = if (hasBothBpms) abs(c.bpm - anchorBpm) else -1
+            val tempoContinuity = if (!hasBothBpms) {
+                0.5
+            } else {
+                when {
+                    bpmDelta <= 8 -> 1.0
+                    bpmDelta <= 15 -> 0.88 - ((bpmDelta - 8) * 0.015)
+                    bpmDelta <= 30 -> 0.72 - ((bpmDelta - 15) * 0.02)
+                    else -> (0.42 - ((bpmDelta - 30) * 0.008)).coerceAtLeast(0.15)
+                }
             }
 
-            // 3. Completion Affinity & Familiar vs Fresh Balance (26%)
-            val playNorm = (c.playCount.toDouble() / maxPlayCount.toDouble()).coerceIn(0.0, 1.0)
-            val completionRatio = (c.completedPlayCount.toDouble() / (c.playCount + 1).toDouble()).coerceIn(0.0, 1.0)
-            val skipRatio = (c.skipCount.toDouble() / (c.playCount + c.skipCount + 2).toDouble()).coerceIn(0.0, 1.0)
+            // 3. Smoothed Completion Affinity with 30-day decay & Familiar vs Fresh Balance (26%)
+            val decay = RecommendationCore.decayFactor30d(c.lastPlayedAt, nowMs)
+            val effPlays = c.playCount.toDouble() * decay
+            val effCompleted = c.completedPlayCount.toDouble() * decay
+            val effSkips = c.skipCount.toDouble() * decay
+            val playNorm = (effPlays / maxPlayCount.toDouble()).coerceIn(0.0, 1.0)
+            val completionRatio = RecommendationCore.smoothedCompletionRate(effCompleted, effPlays)
+            val skipRatio = if (effPlays > 0.0) {
+                (effSkips / (effPlays + 2.0)).coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
             val favBonus = if (c.isFavorite) 0.22 else 0.0
             val genreMatch = if (c.genre.lowercase(Locale.ROOT) in topGenres) 0.14 else 0.0
             val hiFiMicroBoost = if (c.isHiFi) 0.03 else 0.0
@@ -464,16 +502,17 @@ class MusicIntelligenceEngine {
         }
 
         val anyInferred = ordered.any { it.candidate.bpmInferred }
-        val minBpm = ordered.minOfOrNull { it.candidate.bpm } ?: 0
-        val maxBpm = ordered.maxOfOrNull { it.candidate.bpm } ?: 0
-        val avgBpmRaw = ordered.map { it.candidate.bpm }.average()
-        val avgBpm = if (avgBpmRaw.isFinite()) avgBpmRaw.roundToInt() else 90
+        val knownBpms = ordered.map { it.candidate.bpm }.filter { it > 0 }
+        val minBpm = knownBpms.minOrNull() ?: 0
+        val maxBpm = knownBpms.maxOrNull() ?: 0
+        val avgBpmRaw = if (knownBpms.isNotEmpty()) knownBpms.average() else 0.0
+        val avgBpm = if (avgBpmRaw.isFinite()) avgBpmRaw.roundToInt() else 0
         val dominantDescriptor = classifyTempoDescriptor(avgBpm)
 
         val moodClassifications = aggregateMoodClassifications(ordered, normalizedTargetMood)
         val primaryMood = moodClassifications.firstOrNull()?.mood ?: normalizedTargetMood
         val paletteId = paletteForMood(primaryMood)
-        val cohesionScore = computeCohesionScore(ordered, minBpm, maxBpm)
+        val cohesionScore = computeCohesionScore(ordered, minBpm, maxBpm, knownBpms.size)
         val suggestedTitle = generatePlaylistTitle(primaryMood, timeOfDay, seedTrack)
 
         val outRoot = JSONObject().apply {
@@ -670,28 +709,16 @@ class MusicIntelligenceEngine {
             "tempoDescriptors",
             JSONObject().apply {
                 put("dominantBpmRange", JSONObject().apply { put("min", 0); put("max", 0) })
-                put("descriptor", "downtempo_chill")
+                put("descriptor", "unknown")
                 put("pacingCurve", "steady")
-                put("tempoInferred", true)
+                put("tempoInferred", false)
             }
         )
         put("recommendedTracks", JSONArray())
     }
 
-    private fun inferBpm(genre: String, title: String, album: String, durationMs: Long): Int {
-        val text = "$genre $title $album".lowercase(Locale.ROOT)
-        return when {
-            text.containsAny("ambient", "nocturne", "drone", "sleep", "meditat", "rain", "drift") -> 66
-            text.containsAny("lofi", "lo-fi", "chill", "rhodes", "downtempo", "jazz", "acoustic", "piano", "felt", "botanical") -> 82
-            text.containsAny("minimal", "ceramic", "indie", "soul", "r&b", "folk", "groove", "study", "focus") -> 102
-            text.containsAny("house", "pop", "disco", "funk", "chroma", "electronic", "dance", "synthwave") -> 122
-            text.containsAny("techno", "dnb", "drum", "rock", "metal", "workout", "run", "fast", "punk") -> 138
-            durationMs > 300_000L -> 78
-            else -> 92
-        }
-    }
-
     private fun classifyTempoDescriptor(bpm: Int): String = when {
+        bpm <= 0 -> "unknown"
         bpm < 70 -> "largo_ambient"
         bpm <= 94 -> "downtempo_chill"
         bpm <= 114 -> "midtempo_groove"
@@ -699,67 +726,42 @@ class MusicIntelligenceEngine {
         else -> "fast_intense"
     }
 
-    private fun computeTrackMoodVector(genre: String, title: String, album: String, bpm: Int): Map<String, Double> {
-        val text = "$genre $title $album".lowercase(Locale.ROOT)
+    /**
+     * Unified single-source mood vector backed by [LocalMoodAndAffinityEngine.computeMoodAffinityScores]
+     * so Cadence uses one mood/BPM system instead of two divergent keyword/tempo tables.
+     */
+    private fun computeTrackMoodVector(
+        genre: String,
+        title: String,
+        album: String,
+        bpm: Int,
+        artist: String = ""
+    ): Map<String, Double> {
+        val raw = LocalMoodAndAffinityEngine.computeMoodAffinityScores(
+            title = title,
+            album = album,
+            artist = artist,
+            genre = genre,
+            bpm = bpm
+        )
+        val lateNight = ((raw[SmartMoodTag.LATE_NIGHT] ?: 0f) / 1.5f).toDouble().coerceIn(0.0, 1.0)
+        val acoustic = ((raw[SmartMoodTag.ACOUSTIC] ?: 0f) / 1.5f).toDouble().coerceIn(0.0, 1.0)
+        val soulful = ((raw[SmartMoodTag.SOULFUL] ?: 0f) / 1.5f).toDouble().coerceIn(0.0, 1.0)
+        val upbeat = ((raw[SmartMoodTag.UPBEAT] ?: 0f) / 1.5f).toDouble().coerceIn(0.0, 1.0)
+
+        val base = 0.25
         val scores = LinkedHashMap<String, Double>(CANONICAL_MOODS.size)
-        for (m in CANONICAL_MOODS) scores[m] = 0.25
-
-        // Tempo-derived baseline energy priors
-        when {
-            bpm < 75 -> {
-                scores.boost("calm", 0.38)
-                scores.boost("nocturnal", 0.30)
-                scores.boost("minimal", 0.24)
-                scores.boost("melancholic", 0.18)
-            }
-            bpm <= 96 -> {
-                scores.boost("warm", 0.34)
-                scores.boost("calm", 0.28)
-                scores.boost("focused", 0.30)
-                scores.boost("organic", 0.25)
-            }
-            bpm <= 116 -> {
-                scores.boost("focused", 0.34)
-                scores.boost("uplifting", 0.26)
-                scores.boost("warm", 0.22)
-                scores.boost("minimal", 0.22)
-            }
-            else -> {
-                scores.boost("energetic", 0.44)
-                scores.boost("uplifting", 0.36)
-                scores.boost("cinematic", 0.18)
-            }
-        }
-
-        // Semantic metadata signals
-        if (text.containsAny("night", "midnight", "nocturne", "indigo", "moon", "after hours", "dusk", "shadow")) {
-            scores.boost("nocturnal", 0.42)
-            scores.boost("melancholic", 0.18)
-        }
-        if (text.containsAny("sun", "solstice", "amber", "warm", "rhodes", "gold", "horizon", "honey", "terracotta")) {
-            scores.boost("warm", 0.42)
-            scores.boost("uplifting", 0.20)
-        }
-        if (text.containsAny("moss", "rain", "botanical", "forest", "green", "garden", "leaf", "acoustic", "wood", "felt")) {
-            scores.boost("organic", 0.44)
-            scores.boost("calm", 0.26)
-        }
-        if (text.containsAny("ceramic", "minimal", "studio", "study", "focus", "flow", "bell", "clean", "mono")) {
-            scores.boost("minimal", 0.36)
-            scores.boost("focused", 0.36)
-        }
-        if (text.containsAny("chroma", "prism", "pulse", "pop", "bright", "dance", "electric", "kinetic", "citrus", "spark")) {
-            scores.boost("energetic", 0.38)
-            scores.boost("uplifting", 0.38)
-        }
-        if (text.containsAny("cinema", "orchestra", "score", "symphon", "epic", "vast", "strings")) {
-            scores.boost("cinematic", 0.44)
-        }
-        if (text.containsAny("blue", "sad", "rain", "grey", "alone", "fade", "echo", "minor", "autumn")) {
-            scores.boost("melancholic", 0.34)
-        }
-
-        return scores.mapValues { (_, v) -> v.coerceIn(0.05, 0.99) }
+        scores["calm"] = (base + lateNight * 0.55 + acoustic * 0.25 - upbeat * 0.15).coerceIn(0.05, 0.99)
+        scores["nocturnal"] = (base + lateNight * 0.70 - upbeat * 0.20).coerceIn(0.05, 0.99)
+        scores["melancholic"] = (base + lateNight * 0.45 + soulful * 0.25 - upbeat * 0.15).coerceIn(0.05, 0.99)
+        scores["organic"] = (base + acoustic * 0.70).coerceIn(0.05, 0.99)
+        scores["focused"] = (base + acoustic * 0.45 + lateNight * 0.20).coerceIn(0.05, 0.99)
+        scores["minimal"] = (base + acoustic * 0.35 + lateNight * 0.30).coerceIn(0.05, 0.99)
+        scores["warm"] = (base + soulful * 0.70 + acoustic * 0.15).coerceIn(0.05, 0.99)
+        scores["cinematic"] = (base + acoustic * 0.30 + soulful * 0.25 + upbeat * 0.20).coerceIn(0.05, 0.99)
+        scores["uplifting"] = (base + upbeat * 0.55 + soulful * 0.20).coerceIn(0.05, 0.99)
+        scores["energetic"] = (base + upbeat * 0.74 - lateNight * 0.15).coerceIn(0.05, 0.99)
+        return scores
     }
 
     private fun normalizeRequestedMood(
@@ -807,10 +809,10 @@ class MusicIntelligenceEngine {
 
     private fun timeOfDayAlignment(bpm: Int, primaryMood: String, timeOfDay: String?): Double =
         when (timeOfDay) {
-            "morning" -> if (bpm in 85..130 || primaryMood in setOf("uplifting", "warm", "organic")) 0.90 else 0.55
-            "afternoon" -> if (bpm in 85..125 || primaryMood in setOf("focused", "minimal", "energetic")) 0.90 else 0.60
-            "evening" -> if (bpm in 72..105 || primaryMood in setOf("warm", "calm", "organic")) 0.92 else 0.58
-            "late_night" -> if (bpm <= 92 || primaryMood in setOf("nocturnal", "calm", "melancholic", "minimal")) 0.95 else 0.42
+            "morning" -> if ((bpm in 85..130) || primaryMood in setOf("uplifting", "warm", "organic")) 0.90 else 0.55
+            "afternoon" -> if ((bpm in 85..125) || primaryMood in setOf("focused", "minimal", "energetic")) 0.90 else 0.60
+            "evening" -> if ((bpm in 72..105) || primaryMood in setOf("warm", "calm", "organic")) 0.92 else 0.58
+            "late_night" -> if ((bpm in 1..92) || primaryMood in setOf("nocturnal", "calm", "melancholic", "minimal")) 0.95 else 0.42
             else -> 0.75
         }
 
@@ -882,10 +884,14 @@ class MusicIntelligenceEngine {
 
         val flowed = when (pacingCurve) {
             "wind_down" -> rest.sortedWith(
-                compareByDescending<ScoredCandidate> { it.candidate.bpm }.thenByDescending { it.score }
+                compareBy<ScoredCandidate> { if (it.candidate.bpm > 0) 0 else 1 }
+                    .thenByDescending { it.candidate.bpm }
+                    .thenByDescending { it.score }
             )
             "gradual_build" -> rest.sortedWith(
-                compareBy<ScoredCandidate> { it.candidate.bpm }.thenByDescending { it.score }
+                compareBy<ScoredCandidate> { if (it.candidate.bpm > 0) 0 else 1 }
+                    .thenBy { it.candidate.bpm }
+                    .thenByDescending { it.score }
             )
             else -> rest // Keep top score + artist spacing for steady/wave
         }
@@ -953,11 +959,16 @@ class MusicIntelligenceEngine {
     private fun computeCohesionScore(
         ordered: List<ScoredCandidate>,
         minBpm: Int,
-        maxBpm: Int
+        maxBpm: Int,
+        knownBpmCount: Int = 0
     ): Double {
         if (ordered.isEmpty()) return 0.0
         val avgScore = ordered.map { it.score }.average()
-        val bpmSpreadPenalty = ((maxBpm - minBpm) / 140.0).coerceIn(0.0, 0.25)
+        val bpmSpreadPenalty = if (knownBpmCount >= 2) {
+            ((maxBpm - minBpm) / 140.0).coerceIn(0.0, 0.25)
+        } else {
+            0.0
+        }
         return (avgScore - bpmSpreadPenalty * 0.4 + 0.08).coerceIn(0.35, 0.98)
     }
 
@@ -996,22 +1007,26 @@ class MusicIntelligenceEngine {
         targetMood: String,
         wasDampenedForRecency: Boolean,
         wasSkipped: Boolean
-    ): String = when {
-        isSeed -> "Seed anchor, ${candidate.bpm} BPM ${candidate.primaryMood} match"
-        candidate.isFavorite && bpmDelta <= 12 -> "Favorite track with smooth ${candidate.bpm} BPM transition"
-        wasSkipped -> "Mood match; lowered due to recent skip"
-        wasDampenedForRecency -> "Strong $targetMood fit; dampened for recency"
-        bpmDelta <= 10 -> "Cohesive ${candidate.bpm} BPM flow and $targetMood tone"
-        candidate.playCount >= 5 -> "Frequent listen aligned with $targetMood profile"
-        else -> "Aligned $targetMood mood at ${candidate.bpm} BPM"
+    ): String {
+        val hasBpm = candidate.bpm > 0
+        val hasDelta = bpmDelta >= 0 && hasBpm
+        return when {
+            isSeed -> if (hasBpm) {
+                "Seed anchor, ${candidate.bpm} BPM ${candidate.primaryMood} match"
+            } else {
+                "Seed anchor, ${candidate.primaryMood} match"
+            }
+            candidate.isFavorite && hasDelta && bpmDelta <= 12 ->
+                "Favorite track with smooth ${candidate.bpm} BPM transition"
+            candidate.isFavorite -> "Favorite track aligned with $targetMood tone"
+            wasSkipped -> "Mood match; lowered due to recent skip"
+            wasDampenedForRecency -> "Strong $targetMood fit; dampened for recency"
+            hasDelta && bpmDelta <= 10 -> "Cohesive ${candidate.bpm} BPM flow and $targetMood tone"
+            candidate.playCount >= 5 -> "Frequent listen aligned with $targetMood profile"
+            hasBpm -> "Aligned $targetMood mood at ${candidate.bpm} BPM"
+            else -> "Aligned $targetMood mood"
+        }
     }
-
-    private fun MutableMap<String, Double>.boost(key: String, delta: Double) {
-        this[key] = (this[key] ?: 0.25) + delta
-    }
-
-    private fun String.containsAny(vararg tokens: String): Boolean =
-        tokens.any { this.contains(it) }
 
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()
@@ -1056,7 +1071,7 @@ STRICT OUTPUT CONTRACT
 2. Do NOT wrap the output in Markdown code fences (no ```json or ```).
 3. Do NOT include any preamble, explanation, comments, trailing commas, or extra keys outside the schema.
 4. NEVER fabricate, alter, or invent track IDs. Every trackId in `recommendedTracks` MUST exist verbatim in `input.libraryTracks[].id`.
-5. If a numeric metadata field (such as `bpm`) is 0, null, or missing, infer an estimated tempo band from `genre`, `title`, `album`, and `durationMs`, and set `"tempoInferred": true`.
+5. If a numeric metadata field (such as `bpm`) is 0, null, or missing, leave tempo unknown (`0` / `"unknown"`) and set `"tempoInferred": true`. Do NOT guess BPM from titles or filenames.
 
 INPUT SCHEMA
 You will receive a JSON object with:

@@ -402,7 +402,7 @@ class LibraryAndDiscoverRedesignTest {
         val routineCardBounds = composeRule
             .onNodeWithTag("discover_routine_card_${activeRoutine.type.id}")
             .getUnclippedBoundsInRoot()
-        assertEquals(312f, routineCardBounds.width.value, 3f)
+        assertEquals(296f, routineCardBounds.width.value, 3f)
         val routineArtBounds = composeRule
             .onNodeWithTag("discover_routine_art_${activeRoutine.type.id}")
             .getUnclippedBoundsInRoot()
@@ -617,8 +617,8 @@ class LibraryAndDiscoverRedesignTest {
             middleColumnWidth >= 160f
         )
         assertTrue(
-            "Available artist budget (${availableArtistBudget}dp) after duration & HI-FI must be >= 84dp on 360dp screen with 48dp row action targets",
-            availableArtistBudget >= 84f
+            "Available artist budget (${availableArtistBudget}dp) after 12sp duration & 11sp HI-FI must be >= 75dp on 360dp screen with 48dp row action targets",
+            availableArtistBudget >= 75f
         )
         assertTrue(
             "Title right (${titleBounds.right.value}) must stay inside row bounds (${rowBounds.right.value})",

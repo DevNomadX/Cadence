@@ -122,9 +122,15 @@ class RecommendationSnapshotRepository(
         val eligibleIds = eligibleTracks.mapTo(HashSet(eligibleTracks.size * 2)) { it.id }
 
         if (snapshotDao.hasDailyPicksSnapshot(dateKey)) {
-            return@withContext snapshotDao.getDailyPicksTracksOnce(dateKey)
-                .map { it.toDomain() }
-                .filter { it.id in eligibleIds }
+            val rawIds = snapshotDao.getRawDailyPicksTrackIds(dateKey)
+            val shouldRegenerateShort = rawIds.size < RecommendationCore.DAILY_PICKS_MAX_SIZE &&
+                eligibleTracks.size > rawIds.size
+            if (!shouldRegenerateShort) {
+                return@withContext snapshotDao.getDailyPicksTracksOnce(dateKey)
+                    .map { it.toDomain() }
+                    .filter { it.id in eligibleIds }
+            }
+            snapshotDao.deleteDailyPicksSnapshot(dateKey)
         }
 
         val generated = withContext(computeDispatcher) {
@@ -207,14 +213,6 @@ class RecommendationSnapshotRepository(
         eligibleTrackIds: Set<String>? = null,
         nowMs: Long = System.currentTimeMillis()
     ): List<Track> = withContext(ioDispatcher) {
-        if (snapshotDao.hasSessionSnapshot(sessionId)) {
-            val existing = snapshotDao.getSessionTracksOnce(sessionId).map { it.toDomain() }
-            return@withContext if (eligibleTrackIds != null) {
-                existing.filter { it.id in eligibleTrackIds }
-            } else {
-                existing
-            }
-        }
         val capped = candidateTrackIds
             .asSequence()
             .map { it.trim() }
@@ -222,6 +220,20 @@ class RecommendationSnapshotRepository(
             .distinct()
             .take(RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE)
             .toList()
+        if (snapshotDao.hasSessionSnapshot(sessionId)) {
+            val rawIds = snapshotDao.getRawSessionTrackIds(sessionId)
+            val shouldRegenerateShort = rawIds.size < RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE &&
+                capped.size > rawIds.size
+            if (!shouldRegenerateShort) {
+                val existing = snapshotDao.getSessionTracksOnce(sessionId).map { it.toDomain() }
+                return@withContext if (eligibleTrackIds != null) {
+                    existing.filter { it.id in eligibleTrackIds }
+                } else {
+                    existing
+                }
+            }
+            snapshotDao.deleteSessionSnapshot(sessionId)
+        }
         if (capped.isEmpty()) return@withContext emptyList()
 
         snapshotDao.lockSessionIfAbsent(
@@ -354,7 +366,20 @@ class RecommendationSnapshotRepository(
         snapshotDao.getSessionTracksOnce(sessionId).map { it.toDomain() }
     }
 
+    /**
+     * Deletes Daily Picks and Session snapshots older than [maxAgeMs] (defaults to 7 days).
+     */
+    suspend fun pruneOldSnapshots(
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = SEVEN_DAYS_MS
+    ) = withContext(ioDispatcher) {
+        val cutoffMs = (nowMs - maxAgeMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+        snapshotDao.pruneExpiredDailyPicks(cutoffMs)
+        snapshotDao.pruneExpiredSessions(cutoffMs)
+    }
+
     companion object {
+        const val SEVEN_DAYS_MS: Long = 7L * 24L * 60L * 60L * 1000L
         /**
          * Builds the locked Room `sessionId` key for a "For This Moment" routine mix,
          * keyed by both calendar date and `routineId` (e.g., `"2026-11-28_weekend_energy"`).

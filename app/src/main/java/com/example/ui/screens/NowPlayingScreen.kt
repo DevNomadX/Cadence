@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,9 +67,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,11 +108,15 @@ import com.example.ui.components.QueueSheetContent
 import com.example.ui.components.SwipeableHeroArtwork
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.LocalBlurEffectsEnabled
 import com.example.ui.components.WavyExpressiveSlider
 import com.example.ui.components.rememberBlurredSheetContainerColor
+import com.example.ui.components.resolveBlurRenderMode
+import com.example.ui.components.resolveFrostedSurfaceColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.NowPlayingUiState
 import com.example.ui.player.SleepTimerState
+import com.example.ui.theme.CadenceRadii
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
@@ -148,6 +159,8 @@ fun NowPlayingScreen(
     onCreatePlaylistWithCurrent: (String) -> Unit = {},
     onPlayNextCurrent: () -> Unit = {},
     onAddCurrentToQueue: () -> Unit = {},
+    onStartRadio: ((Track) -> Unit)? = null,
+    onLessLikeThis: ((Track) -> Unit)? = null,
     onSelectSleepTimer: (SleepTimerOption) -> Unit = {},
     audioOutputStateOverride: AudioOutputState? = null,
     lyricsStateFlow: StateFlow<LyricsUiState> = DefaultLyricsFlow,
@@ -194,8 +207,8 @@ fun NowPlayingScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 640.dp
-        val isUltraShortPortrait = maxHeight < 560.dp
+        val isWide = maxWidth >= 840.dp
+        val isUltraShortPortrait = maxHeight < 560.dp || LocalDensity.current.fontScale >= 1.3f
         val heroDecodeSizePx = if (themePrefs.performanceModeEnabled) 512 else 768
 
         if (currentTrack == null && !uiState.isInitialLibraryLoaded) {
@@ -579,6 +592,18 @@ fun NowPlayingScreen(
                     showTrackActions = false
                     showTrackDetails = true
                 },
+                onStartRadio = onStartRadio?.let { callback ->
+                    {
+                        showTrackActions = false
+                        callback(currentTrack)
+                    }
+                },
+                onLessLikeThis = onLessLikeThis?.let { callback ->
+                    {
+                        showTrackActions = false
+                        callback(currentTrack)
+                    }
+                },
                 playbackSpeed = uiState.playbackSpeed,
                 onSelectPlaybackSpeed = onSelectPlaybackSpeed
             )
@@ -608,7 +633,7 @@ fun NowPlayingScreen(
     if (showSaveQueueDialog) {
         PlaylistNameDialog(
             title = stringResource(R.string.action_save_queue_playlist),
-            confirmLabel = "Save",
+            confirmLabel = stringResource(R.string.action_save),
             onDismiss = { showSaveQueueDialog = false },
             onConfirm = { name ->
                 onSaveQueueAsPlaylist(name)
@@ -620,7 +645,7 @@ fun NowPlayingScreen(
     if (showNewPlaylistDialog) {
         PlaylistNameDialog(
             title = stringResource(R.string.action_create_playlist),
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.action_create),
             onDismiss = { showNewPlaylistDialog = false },
             onConfirm = { name ->
                 onCreatePlaylistWithCurrent(name)
@@ -647,7 +672,7 @@ private fun EmptyNowPlayingContent(
     dismissDragModifier: Modifier = Modifier
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isUltraShort = maxHeight < 560.dp
+        val isUltraShort = maxHeight < 560.dp || LocalDensity.current.fontScale >= 1.3f
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -808,7 +833,16 @@ private fun NowPlayingTopBar(
         isPlaying -> stringResource(R.string.now_playing_label)
         else -> stringResource(R.string.status_paused)
     }
-    val glassSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+    val blurMode = resolveBlurRenderMode(
+        blurEnabled = LocalBlurEffectsEnabled.current,
+        performanceMode = LocalPerformanceMode.current
+    )
+    val glassSurfaceColor = resolveFrostedSurfaceColor(
+        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+        background = MaterialTheme.colorScheme.background,
+        mode = blurMode,
+        defaultOpaqueAlpha = 0.96f
+    )
     val glassBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     val headerContentTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
 
@@ -837,11 +871,11 @@ private fun NowPlayingTopBar(
             Row(
                 modifier = Modifier
                     .testTag("now_playing_status_pill")
-                    .height(42.dp)
+                    .heightIn(min = 42.dp)
                     .clip(CircleShape)
                     .background(glassSurfaceColor, CircleShape)
                     .border(glassBorder, CircleShape)
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -853,9 +887,10 @@ private fun NowPlayingTopBar(
                 )
                 Text(
                     text = statusText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.4.sp,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp
+                    ),
                     color = headerContentTint,
                     maxLines = 1,
                     softWrap = false,
@@ -896,13 +931,23 @@ private fun GlassHeaderCircleButton(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val blurMode = resolveBlurRenderMode(
+        blurEnabled = LocalBlurEffectsEnabled.current,
+        performanceMode = LocalPerformanceMode.current
+    )
+    val glassFill = resolveFrostedSurfaceColor(
+        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+        background = MaterialTheme.colorScheme.background,
+        mode = blurMode,
+        defaultOpaqueAlpha = 0.96f
+    )
     Box(
         modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
+            .semantics { this.contentDescription = contentDescription }
             .clickable(
                 role = Role.Button,
-                onClickLabel = contentDescription,
                 onClick = onClick
             )
             .testTag(testTag),
@@ -911,7 +956,7 @@ private fun GlassHeaderCircleButton(
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f), CircleShape)
+                .background(glassFill, CircleShape)
                 .border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                     CircleShape
@@ -920,7 +965,7 @@ private fun GlassHeaderCircleButton(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = contentDescription,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                 modifier = Modifier.size(20.dp)
             )
@@ -990,10 +1035,14 @@ private fun TrackIdentityBlock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val favStateDesc = stringResource(
+                    if (track.isFavorite) R.string.state_liked else R.string.state_not_liked
+                )
                 IconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier
                         .size(48.dp)
+                        .semantics { stateDescription = favStateDesc }
                         .testTag("favorite_button")
                 ) {
                     Icon(
@@ -1045,10 +1094,8 @@ private fun TrackTitleColumn(track: Track, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = track.title,
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontSize = 23.sp,
+            style = MaterialTheme.typography.headlineMedium.copy(
                 fontWeight = FontWeight.Bold,
-                lineHeight = 28.sp,
                 letterSpacing = (-0.2).sp
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -1060,7 +1107,6 @@ private fun TrackTitleColumn(track: Track, modifier: Modifier = Modifier) {
         Text(
             text = track.artist,
             style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = 15.sp,
                 fontWeight = FontWeight.Medium
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1091,7 +1137,7 @@ private fun ScrubberSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             ElapsedTimeText(
@@ -1178,12 +1224,10 @@ private fun DurationTimeText(
 }
 
 /**
- * Transport Controls Row with exact M3 Expressive shapes and uniform 10dp horizontal spacing:
- * - Shuffle (44dp circle)
- * - Previous (58x64dp asymmetric D-shape: 32dp outer / 16dp inner corners)
- * - Play/Pause (76dp morphing full circle <-> 24dp squircle)
- * - Next (58x64dp asymmetric D-shape: 16dp inner / 32dp outer corners)
- * - Repeat (44dp circle)
+ * Transport Controls Row with exact M3 Expressive shapes and responsive horizontal spacing:
+ * - Default (>= 360dp screen width): 8dp spacing, 58x64dp skip buttons, 76dp play button
+ * - Compact (< 360dp screen width / < 320dp available width): 4dp spacing, 52x64dp skip buttons, 64dp play button
+ * - Shuffle & Repeat remain 48dp touch targets in both modes
  */
 @Composable
 private fun ExpressiveTransportCluster(
@@ -1199,122 +1243,142 @@ private fun ExpressiveTransportCluster(
         0.72f
     )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("transport_controls_row"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilledTonalIconButton(
-            onClick = onToggleShuffle,
-            shape = CircleShape,
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val isCompactWidth = maxWidth < 320.dp
+        val controlSpacing = if (isCompactWidth) 4.dp else 8.dp
+        val skipWidth = if (isCompactWidth) 52.dp else 58.dp
+        val playSize = if (isCompactWidth) 64.dp else 76.dp
+
+        Row(
             modifier = Modifier
-                .size(48.dp)
-                .testTag("shuffle_button"),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (uiState.shuffleEnabled) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    inactiveIconBg
-                },
-                contentColor = if (uiState.shuffleEnabled) {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                .fillMaxWidth()
+                .testTag("transport_controls_row"),
+            horizontalArrangement = Arrangement.spacedBy(controlSpacing, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val shuffleStateDesc = stringResource(
+                if (uiState.shuffleEnabled) R.string.state_on else R.string.state_off
+            )
+            FilledTonalIconButton(
+                onClick = onToggleShuffle,
+                shape = CircleShape,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { stateDescription = shuffleStateDesc }
+                    .testTag("shuffle_button"),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (uiState.shuffleEnabled) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        inactiveIconBg
+                    },
+                    contentColor = if (uiState.shuffleEnabled) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            ) {
+                Icon(
+                    imageVector = CadenceIcons.Shuffle,
+                    contentDescription = stringResource(R.string.action_shuffle),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = onPrevious,
+                shape = RoundedCornerShape(
+                    topStart = CadenceRadii.sheetTop,
+                    bottomStart = CadenceRadii.sheetTop,
+                    topEnd = CadenceRadii.row,
+                    bottomEnd = CadenceRadii.row
+                ),
+                modifier = Modifier
+                    .width(skipWidth)
+                    .height(64.dp)
+                    .testTag("previous_button"),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            ) {
+                Icon(
+                    imageVector = CadenceIcons.SkipPrevious,
+                    contentDescription = stringResource(R.string.action_previous),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            MorphingPlayPauseButton(
+                isPlaying = uiState.isPlaying,
+                isPreparing = uiState.isPreparing,
+                onClick = onTogglePlayPause,
+                size = playSize
+            )
+
+            FilledTonalIconButton(
+                onClick = onNext,
+                shape = RoundedCornerShape(
+                    topStart = CadenceRadii.row,
+                    bottomStart = CadenceRadii.row,
+                    topEnd = CadenceRadii.sheetTop,
+                    bottomEnd = CadenceRadii.sheetTop
+                ),
+                modifier = Modifier
+                    .width(skipWidth)
+                    .height(64.dp)
+                    .testTag("next_button"),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            ) {
+                Icon(
+                    imageVector = CadenceIcons.SkipNext,
+                    contentDescription = stringResource(R.string.action_next),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
+            val repeatActive = uiState.repeatMode != RepeatMode.OFF
+            val repeatStateDesc = stringResource(
+                when (uiState.repeatMode) {
+                    RepeatMode.OFF -> R.string.state_repeat_off
+                    RepeatMode.ALL -> R.string.state_repeat_all
+                    RepeatMode.ONE -> R.string.state_repeat_one
                 }
             )
-        ) {
-            Icon(
-                imageVector = CadenceIcons.Shuffle,
-                contentDescription = stringResource(R.string.action_shuffle),
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        FilledTonalIconButton(
-            onClick = onPrevious,
-            shape = RoundedCornerShape(
-                topStart = 32.dp,
-                bottomStart = 32.dp,
-                topEnd = 16.dp,
-                bottomEnd = 16.dp
-            ),
-            modifier = Modifier
-                .width(58.dp)
-                .height(64.dp)
-                .testTag("previous_button"),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        ) {
-            Icon(
-                imageVector = CadenceIcons.SkipPrevious,
-                contentDescription = stringResource(R.string.action_previous),
-                modifier = Modifier.size(28.dp)
-            )
-        }
-
-        MorphingPlayPauseButton(
-            isPlaying = uiState.isPlaying,
-            isPreparing = uiState.isPreparing,
-            onClick = onTogglePlayPause
-        )
-
-        FilledTonalIconButton(
-            onClick = onNext,
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                bottomStart = 16.dp,
-                topEnd = 32.dp,
-                bottomEnd = 32.dp
-            ),
-            modifier = Modifier
-                .width(58.dp)
-                .height(64.dp)
-                .testTag("next_button"),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-        ) {
-            Icon(
-                imageVector = CadenceIcons.SkipNext,
-                contentDescription = stringResource(R.string.action_next),
-                modifier = Modifier.size(28.dp)
-            )
-        }
-
-        val repeatActive = uiState.repeatMode != RepeatMode.OFF
-        FilledTonalIconButton(
-            onClick = onCycleRepeat,
-            shape = CircleShape,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("repeat_button"),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (repeatActive) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    inactiveIconBg
-                },
-                contentColor = if (repeatActive) {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        ) {
-            Icon(
-                imageVector = if (uiState.repeatMode == RepeatMode.ONE) {
-                    CadenceIcons.RepeatOne
-                } else {
-                    CadenceIcons.Repeat
-                },
-                contentDescription = stringResource(R.string.action_repeat),
-                modifier = Modifier.size(20.dp)
-            )
+            FilledTonalIconButton(
+                onClick = onCycleRepeat,
+                shape = CircleShape,
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { stateDescription = repeatStateDesc }
+                    .testTag("repeat_button"),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = if (repeatActive) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        inactiveIconBg
+                    },
+                    contentColor = if (repeatActive) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            ) {
+                Icon(
+                    imageVector = if (uiState.repeatMode == RepeatMode.ONE) {
+                        CadenceIcons.RepeatOne
+                    } else {
+                        CadenceIcons.Repeat
+                    },
+                    contentDescription = stringResource(R.string.action_repeat),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -1341,40 +1405,47 @@ private fun UtilityPillStrip(
     }
     val moodMatches = activePalette == suggestedPalette
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("utility_pill_strip"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ExpressiveMiniActionPill(
-            icon = CadenceIcons.Lyrics,
-            label = stringResource(R.string.action_lyrics),
-            active = false,
-            onClick = onOpenLyrics,
-            testTag = "lyrics_pill"
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val useScroll = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.2f
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .testTag("utility_pill_strip"),
+            horizontalArrangement = Arrangement.spacedBy(
+                10.dp,
+                if (useScroll) Alignment.Start else Alignment.CenterHorizontally
+            ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ExpressiveMiniActionPill(
+                icon = CadenceIcons.Lyrics,
+                label = stringResource(R.string.action_lyrics),
+                active = false,
+                onClick = onOpenLyrics,
+                testTag = "lyrics_pill"
+            )
 
-        ExpressiveMiniActionPill(
-            icon = CadenceIcons.Bedtime,
-            label = timerLabel,
-            active = sleepTimer.option != SleepTimerOption.OFF,
-            onClick = onOpenTimer,
-            testTag = "timer_pill"
-        )
+            ExpressiveMiniActionPill(
+                icon = CadenceIcons.Bedtime,
+                label = timerLabel,
+                active = sleepTimer.option != SleepTimerOption.OFF,
+                onClick = onOpenTimer,
+                testTag = "timer_pill"
+            )
 
-        ExpressiveMiniActionPill(
-            icon = CadenceIcons.AutoAwesome,
-            label = if (moodMatches) {
-                stringResource(R.string.now_playing_mood_synced)
-            } else {
-                stringResource(R.string.now_playing_match_mood)
-            },
-            active = moodMatches,
-            onClick = onMatchMood,
-            testTag = "match_mood_pill"
-        )
+            ExpressiveMiniActionPill(
+                icon = CadenceIcons.AutoAwesome,
+                label = if (moodMatches) {
+                    stringResource(R.string.now_playing_mood_synced)
+                } else {
+                    stringResource(R.string.now_playing_match_mood)
+                },
+                active = moodMatches,
+                onClick = onMatchMood,
+                testTag = "match_mood_pill"
+            )
+        }
     }
 }
 
@@ -1455,7 +1526,7 @@ private fun SleepTimerSheetContent(
         SleepTimerOption.entries.forEach { option ->
             val isSelected = option == selected
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = CadenceShapes.cardCompact,
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
@@ -1463,8 +1534,13 @@ private fun SleepTimerSheetContent(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { onSelect(option) }
+                    .clip(CadenceShapes.cardCompact)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(option) }
+                    )
+                    .testTag("sleep_timer_option_${option.name.lowercase()}")
             ) {
                 Row(
                     modifier = Modifier

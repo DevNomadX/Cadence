@@ -25,10 +25,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.StableList
@@ -71,11 +72,16 @@ import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.FastListThumbnailShape
 import com.example.ui.components.SmartPlaylistSheetContent
+import com.example.ui.components.TrackActionsSheetContent
+import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.foundation.CadencePillActionButton
+import com.example.ui.components.foundation.CadenceSectionHeader
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.DiscoverUiState
 import com.example.ui.player.SmartPlaylistUiState
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.opaqueOver
@@ -106,11 +112,17 @@ fun DiscoverScreen(
     onGenerateTunedSmartPlaylist: ((String?, Boolean, String?, Float) -> Unit)? = null,
     onOpenSearch: () -> Unit = {},
     onSaveRecapImage: (() -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onLessLikeThis: ((Track) -> Unit)? = null,
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     var showSmartMixSheet by remember { mutableStateOf(false) }
     var showInsightsSheet by remember { mutableStateOf(false) }
+    var activeTrackForMenu by remember { mutableStateOf<Track?>(null) }
+    var trackForDetails by remember { mutableStateOf<Track?>(null) }
 
     val triggerTunedGeneration = remember(onGenerateTunedSmartPlaylist, onGenerateSmartPlaylist, onUpdateTuneConfig) {
         { mood: String?, seed: Boolean, energy: String?, balance: Float ->
@@ -289,11 +301,60 @@ fun DiscoverScreen(
                         artworkShape = artworkShape,
                         onPlayAll = onPlayAll,
                         onSavePlaylist = onSaveSection,
-                        onTrackClick = onTrackClick
+                        onTrackClick = onTrackClick,
+                        onTrackMoreClick = { track -> activeTrackForMenu = track }
                     )
                 }
             }
         }
+    }
+
+    activeTrackForMenu?.let { track ->
+        ModalBottomSheet(
+            onDismissRequest = { activeTrackForMenu = null },
+            containerColor = com.example.ui.components.rememberBlurredSheetContainerColor(),
+            shape = CadenceShapes.sheetTop
+        ) {
+            TrackActionsSheetContent(
+                track = track,
+                artworkShape = artworkShape,
+                onStartRadio = onStartRadio?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                },
+                onPlayNext = onPlayNext?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                },
+                onAddToQueue = onAddToQueue?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                },
+                onShowDetails = {
+                    activeTrackForMenu = null
+                    trackForDetails = track
+                },
+                onLessLikeThis = onLessLikeThis?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                }
+            )
+        }
+    }
+
+    trackForDetails?.let { track ->
+        TrackDetailsDialog(
+            track = track,
+            onDismiss = { trackForDetails = null }
+        )
     }
 
     if (showInsightsSheet) {
@@ -407,46 +468,57 @@ private fun DiscoverSectionHeader(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        CadenceSectionHeader(
+            title = section.title,
+            leadingIcon = icon,
+            titleStyle = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.Bold
+            )
+        )
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CadenceSpacing.screenHorizontal),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                if (section.badgeText.isNotBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    ) {
+                        Text(
+                            text = section.badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
                 }
                 Text(
-                    text = section.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    text = section.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 IconButton(
                     onClick = onSavePlaylist,
@@ -463,70 +535,15 @@ private fun DiscoverSectionHeader(
                     )
                 }
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = section.tracks.isNotEmpty(), onClick = onPlayAll)
-                        .testTag("discover_play_all_${section.category.id}")
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.action_play_all),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
+                CadencePillActionButton(
+                    label = stringResource(R.string.action_play_all),
+                    leadingIcon = Icons.Rounded.PlayArrow,
+                    visualHeight = 34.dp,
+                    enabled = section.tracks.isNotEmpty(),
+                    onClick = onPlayAll,
+                    testTag = "discover_play_all_${section.category.id}"
+                )
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (section.badgeText.isNotBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                ) {
-                    Text(
-                        text = section.badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
-                }
-            }
-            Text(
-                text = section.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
         }
     }
 }
@@ -543,7 +560,8 @@ private fun DiscoverCarouselSection(
     artworkShape: ExpressiveArtworkShape,
     onPlayAll: () -> Unit,
     onSavePlaylist: () -> Unit,
-    onTrackClick: (Track) -> Unit
+    onTrackClick: (Track) -> Unit,
+    onTrackMoreClick: (Track) -> Unit
 ) {
     val content: @Composable () -> Unit = {
         Column(
@@ -554,8 +572,7 @@ private fun DiscoverCarouselSection(
                 section = section,
                 icon = icon,
                 onPlayAll = onPlayAll,
-                onSavePlaylist = onSavePlaylist,
-                modifier = Modifier.padding(horizontal = if (containerColor == Color.Transparent) 20.dp else 16.dp)
+                onSavePlaylist = onSavePlaylist
             )
 
             LazyRow(
@@ -578,6 +595,7 @@ private fun DiscoverCarouselSection(
                         artworkShape = artworkShape,
                         cardColor = if (track.id == currentTrackId) activeCardColor else cardColor,
                         onClick = onTrackClick,
+                        onMoreClick = onTrackMoreClick,
                         testTag = "discover_card_${section.category.id}_${track.id}"
                     )
                 }
@@ -587,7 +605,7 @@ private fun DiscoverCarouselSection(
 
     if (containerColor != Color.Transparent) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = CadenceShapes.cardLarge,
             color = containerColor,
             modifier = Modifier
                 .fillMaxWidth()
@@ -618,16 +636,18 @@ private fun DiscoverSongCard(
     artworkShape: ExpressiveArtworkShape,
     cardColor: Color,
     onClick: (Track) -> Unit,
+    onMoreClick: (Track) -> Unit,
     testTag: String
 ) {
     val clickAction = remember(track, onClick) { { onClick(track) } }
+    val moreAction = remember(track, onMoreClick) { { onMoreClick(track) } }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = CadenceShapes.card,
         color = cardColor,
         modifier = Modifier
             .width(152.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(CadenceShapes.card)
             .clickable(onClick = clickAction)
             .testTag(testTag)
     ) {
@@ -650,6 +670,28 @@ private fun DiscoverSongCard(
                     showHairlineBorder = true,
                     modifier = Modifier.fillMaxSize()
                 )
+
+                IconButton(
+                    onClick = moreAction,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag("discover_more_${track.id}")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.action_track_options_cd),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
 
                 Surface(
                     shape = CircleShape,
@@ -716,7 +758,11 @@ private fun DiscoverSongCard(
                     Text(
                         text = cue,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -734,7 +780,7 @@ private fun DiscoverEmptyCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()
@@ -792,7 +838,7 @@ private fun DiscoverEmptyCard(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(48.dp)
                     .testTag("discover_empty_import_button")
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -810,7 +856,7 @@ private fun DiscoverErrorCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CadenceShapes.cardLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier
             .fillMaxWidth()

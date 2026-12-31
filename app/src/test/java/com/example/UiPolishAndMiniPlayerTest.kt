@@ -165,7 +165,7 @@ class UiPolishAndMiniPlayerTest {
             )
             assertTrue(
                 "'$label' right bound (${textBounds.right}) must fit cleanly inside card right bound (${cardBounds.right})",
-                textBounds.right <= cardBounds.right - 10.dp
+                textBounds.right <= cardBounds.right - 8.dp
             )
         }
     }

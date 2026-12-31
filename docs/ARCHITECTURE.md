@@ -1,12 +1,12 @@
 # Cadence — Architectural & Codebase Breakdown
 
-> **Analysis Basis:** Grounded strictly in the `app/src/main` Kotlin/Compose codebase (54 source files), `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `proguard-rules.pro`, and `res/values/strings.xml`. Partially wired scaffolding and code-level ambiguities are tagged `[Partial]` or `[Inferred]`.
+> **Analysis Basis:** Grounded strictly in the `app/src/main` Kotlin/Compose codebase (79 source files), `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `proguard-rules.pro`, `app/schemas/`, and `res/values/strings.xml`. Partially wired scaffolding and code-level ambiguities are tagged `[Partial]` or `[Inferred]`.
 
 ---
 
 ## 1. Executive Summary & Tech Stack Overview
 
-**Cadence** (`com.aistudio.cadence.m3expk`, `v1.0.1` / `versionCode = 2`) is a strictly **offline-first, privacy-focused Android local music player** built with **Jetpack Compose** and **Media3/ExoPlayer**, styled around a **Material 3 Expressive** aesthetic (custom geometric artwork shapes, wavy scrubbers, dynamic/curated color palettes, and editorial typography).
+**Cadence** (`com.aistudio.cadence.m3expk`, `v1.5.0` / `versionCode = 3`) is a strictly **offline-first, privacy-focused Android local music player** built with **Jetpack Compose** and **Media3/ExoPlayer**, styled around a **Material 3 Expressive** aesthetic (custom geometric artwork shapes, wavy scrubbers, dynamic/curated color palettes, and editorial typography).
 
 Instead of relying on cloud backends, analytics, or bundled ML runtimes, Cadence removes the `INTERNET` permission at manifest-merge time and implements local discovery, routine mixes, audio-format inspection, word-synced ELRC lyrics parsing, and song language categorization in pure Kotlin. It also heavily targets **budget and low-RAM Android devices** via R8 shrinking in both build types, a custom icon object replacing `material-icons-extended`, Structure-of-Arrays (SoA) scoring math, alpha-free color pre-blending, and an automatic/manual Performance Mode.
 
@@ -20,12 +20,12 @@ Instead of relying on cloud backends, analytics, or bundled ML runtimes, Cadence
 
 | Layer | Technology / Version | Notes |
 | --- | --- | --- |
-| **Package / Namespace** | `com.aistudio.cadence.m3expk` / `com.example` | `versionCode = 2`, `versionName = "1.0.1"` |
+| **Package / Namespace** | `com.aistudio.cadence.m3expk` / `com.example` | `versionCode = 3`, `versionName = "1.5.0"` |
 | **SDK & JVM** | `minSdk 24`, `targetSdk 36`, `compileSdk 36` (`minorApiLevel = 1`), Java 11 | `enableOnBackInvokedCallback="true"`, `supportsRtl="true"` |
 | **Build Toolchain** | AGP `9.1.1`, Kotlin Compose `2.4.21`, KSP `2.3.5` | `secrets 2.0.1`, `google-services 4.5.0` (`MissingGoogleServicesStrategy.WARN`) |
 | **UI** | Jetpack Compose BOM `2024.09.00` (Material 3) | Uses `material-icons-core` only; **no** `material-icons-extended` |
 | **Playback** | AndroidX Media3 `1.6.1` (`exoplayer`, `session`, `common`) | 32-bit float PCM renderer + `DynamicsProcessing` / `Equalizer` |
-| **Persistence** | Room `2.7.0` (KSP), DataStore Preferences `1.1.7` | Database schema v6 (`exportSchema = false`) |
+| **Persistence** | Room `2.7.0` (KSP), DataStore Preferences `1.1.7` | Database schema v9 (`exportSchema = true`, schemas in `app/schemas/`) |
 | **Media & Storage** | Coil `2.7.0`, DocumentFile `1.0.1` | Custom `512px` disk artwork cache + SAF fallback |
 | **Core / Async** | AppCompat `1.7.0`, Activity Compose `1.10.1`, Core KTX `1.18.0`, Lifecycle `2.8.7`, Coroutines `1.10.2` | Structured concurrency across IO/Default/Main |
 | **Testing** | JUnit `4.13.2`, Robolectric `4.16.1` (`NATIVE` graphicsMode) | Local JVM tests without emulator |
@@ -35,6 +35,7 @@ Instead of relying on cloud backends, analytics, or bundled ML runtimes, Cadence
 - **Removed permission:** `<uses-permission android:name="android.permission.INTERNET" tools:node="remove" />`
 - **Cleartext disabled:** `usesCleartextTraffic="false"`
 - **Declared permissions:** `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, `READ_MEDIA_AUDIO`, and `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`).
+- **Backup & widget hardening:** `backup_rules.xml` and `data_extraction_rules.xml` exclude `cadence_widget_prefs.xml` and `files/cadence_artwork` from cloud backup and device transfer. Exported `CadencePlayerWidgetProvider` only accepts `APPWIDGET_UPDATE` via `<intent-filter>` (playback buttons use explicit `PendingIntent`s).
 
 ---
 
@@ -134,16 +135,16 @@ Centered layout (`maxWidth = 680.dp`) with a pinned `TopAppBar` and live in-plac
 
 ### Library Scanning, Enrichment & Live Watching
 - **Two-stage scanner (`LocalLibraryScanner.kt`, Mutex-guarded on `Dispatchers.IO`):**
-  - **Stage 1 (Fast Indexing):** Direct filesystem walk across 15 audio extensions (skipping hidden/trashed paths) → `MediaScannerConnection.scanFile` (3s timeout) → batched `MediaStore.Audio.Media` SQL query (`>= 10_000L` ms floor) → `MediaMetadataRetriever` fallback → SAF `DocumentFile` / `DocumentsContract` cursor fallback → atomic `syncFolderTracks`.
-  - **Stage 2 (`AudioMetadataEnricher.kt`):** Runs in batches of 12 with `yield()` to keep UI responsive. Uses `MediaExtractor` to capture `sampleRateHz`, `bitDepth`, `codec`, and `bitrateKbps`; computes dominant `artworkColorArgb`; assigns `SmartMoodTag`s; runs offline language detection and `backfillMissingLanguages()`.
+  - **Stage 1 (Fast Indexing):** Direct filesystem walk across 15 audio extensions (skipping hidden/trashed paths) → `MediaScannerConnection.scanFile` (3s timeout) → batched `MediaStore.Audio.Media` SQL query (`>= 10_000L` ms floor) → `MediaMetadataRetriever` fallback → SAF `DocumentFile` / `DocumentsContract` cursor fallback → atomic `syncFolderTracks`. Reads embedded BPM tags via `EmbeddedBpmExtractor`. Pruning removes out-of-scope tracks when selected folders change while preserving readable ad-hoc imported tracks.
+  - **Stage 2 (`AudioMetadataEnricher.kt` + `AudioAnalysisRunner.kt` / `MediaCodecAudioAnalyzer.kt`):** Runs in batches of 12 with `yield()` to keep UI responsive. Captures `sampleRateHz`, `bitDepth`, `codec`, `bitrateKbps`, embedded BPM, dominant `artworkColorArgb`, `SmartMoodTag`s, and offline language detection/`backfillMissingLanguages()`. `AudioAnalysisRunner` runs bounded offline PCM signal analysis via `MediaCodec` (skipping `analysisVersion` stamps on `SecurityException` so tracks retry once permissions return).
 - **Folder scoping (`FolderScopeMatcher.kt`) & live watcher (`SelectedFoldersWatcher.kt`):** Combines `FileObserver` (depth `≤ 4`, up to `128` directories) and `ContentObserver` debounced at `1000ms` to detect newly added or removed local audio files automatically.
 
 ### Playback, Queue, Sleep Timer & Audio Output
-- **`CadencePlaybackService.kt`:** `MediaSessionService` hosting `ExoPlayer` with a custom `FloatOutputRenderersFactory` (32-bit float PCM), `WAKE_MODE_LOCAL`, `setHandleAudioBecomingNoisy`, and `AudioEffectSessionBroadcaster`.
-- **Audio focus & routing (`AudioOutputMonitor.kt`):** Explicit `AudioManager` focus handling (`DUCK @ 0.22f`, `PAUSE`, `IGNORE`). Output route switching invokes the system media output switcher when supported, otherwise opens `AudioOutputSheetContent` `[Partial]`.
+- **`CadencePlaybackService.kt`:** `MediaSessionService` hosting `ExoPlayer` with a custom `FloatOutputRenderersFactory` (32-bit float PCM), `WAKE_MODE_LOCAL`, `setHandleAudioBecomingNoisy`, and `AudioEffectSessionBroadcaster`. On cold-start widget actions (`ACTION_TOGGLE_PLAY_PAUSE`, `ACTION_NEXT`, `ACTION_PREVIOUS`) with an empty player queue, it posts a minimal foreground notification immediately, restores the saved Room queue and playback preferences on `Dispatchers.IO`, executes the widget action (or cleanly stops itself if the saved queue is empty), and dismisses the placeholder notification.
+- **Audio focus & routing (`AudioOutputMonitor.kt`):** Explicit `AudioManager` focus handling (`DUCK @ 0.22f`, `PAUSE`, `IGNORE`). Route queries run on a shared single-thread daemon executor (`audioRouteExecutor`). Output route switching invokes the system media output switcher when supported, otherwise opens `AudioOutputSheetContent` `[Partial]`.
 - **Acoustic Enhance (`AcousticAudioEnhancer.kt`):** API 28+ `DynamicsProcessing` (5-band pre-EQ + limiter) with a legacy `Equalizer` fallback on older Android versions.
-- **Gapless & Crossfade (`0..12s`):** Range enforced via `.coerceIn(0, 12)` in `PreferencesRepository.kt` (presets `0, 3, 6, 9, 12s`). Non-gapless playback inserts a `600ms` pause when `crossfadeDurationSec == 0`. Crossfade itself is implemented as a **single-player volume-ramp fade-out/fade-in** rather than dual-player overlapping audio.
-- **Playback state & telemetry (`PlaybackController.kt`):** Splits `PlaybackState` from `PlaybackProgress`. Polls position every `48ms` while the Lyrics sheet is open (`setLyricsSyncActive(true)`) and `250ms` otherwise. Tracks active listening time via `SystemClock.elapsedRealtime()` (delta capped at `1s`), checkpoints position every `5s`, emits completion (`> 80%`) and early-skip (`< min(25%, 45s)` after `≥ 5s`) signals, and prevents infinite error-skip loops.
+- **Gapless & Crossfade (`0..12s`):** Range enforced via `.coerceIn(0, 12)` in `PreferencesRepository.kt` (presets `0, 3, 6, 9, 12s`). Non-gapless playback inserts a `600ms` pause when `crossfadeDurationSec == 0`. Crossfade uses a **transient secondary `ExoPlayer`** (`crossfadePlayer`) to overlap outgoing and incoming tracks, with a secondary error listener (`failedCrossfadeMediaItemIndex`) that falls back cleanly to normal transition on decode failure.
+- **Playback state & telemetry (`PlaybackTelemetryTracker.kt`, `CadencePlaybackService.kt`, `PlaybackController.kt`):** Splits `PlaybackState` from `PlaybackProgress`. Polls position every `48ms` while the Lyrics sheet is open (`setLyricsSyncActive(true)`) and `250ms` otherwise. Service-owned telemetry writes durable `play_events` records on a dedicated `telemetryIoScope` (drained cleanly on `onDestroy()`), tracks active listening time via `SystemClock.elapsedRealtime()` (delta capped at `1s`), checkpoints position every `5s`, emits completion and early-skip signals, and prevents infinite error-skip loops.
 - **Queue, Repeat, Shuffle, Speed & Sleep Timer:** Full queue reorder/remove/clear/save-as-playlist, Shuffle & Repeat modes, playback speed (`0.75x..2.0x` inside Track Actions), and Sleep Timer (Off, End of Track, timed presets).
 
 ### Metadata & Artwork Pipeline
@@ -156,10 +157,12 @@ Centered layout (`maxWidth = 680.dp`) with a pinned `TopAppBar` and live in-plac
 
 ### Database Schema, Migrations & Preferences
 - **Room Database (`CadenceDatabase.kt`, `CadenceEntities.kt`, `CadenceDaos.kt`):**
-  - Schema version **6** (`exportSchema = false`, `fallbackToDestructiveMigration(dropAllTables = true)` safety net).
-  - Explicit non-destructive migrations (including language column addition in `MIGRATION_5_6` and earlier schema bumps).
-  - **6 tables:** `tracks`, `playlists`, `playlist_tracks`, `saved_folders`, `daily_picks_snapshots`, and `session_snapshots`.
-- **Preferences (`PreferencesRepository.kt`):** DataStore Preferences storing theme palette, appearance mode, artwork shape, gapless, Acoustic Enhance, crossfade (`0..12s`), headphone disconnect pause, audio focus policy, scan-all-folders flag, short-clip filter threshold, Performance Mode, wavy scrubber, and ambient aura toggles.
+  - Schema version **9** (`exportSchema = true`, exported JSON schemas in `app/schemas/com.example.data.db.CadenceDatabase/`).
+  - Explicit non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_8_9`) covering language metadata (`5 → 6`), durable `play_events` telemetry (`6 → 7`), audio analysis columns on `tracks` (`7 → 8`), and `track_feedback` (`8 → 9`).
+  - Playlist track removal runs inside `@Transaction removeTrackAndCompact` preserving original `addedAt` timestamps and updating `playlists.updatedAt`.
+  - **11 tables:** `tracks`, `playlists`, `playlist_tracks`, `queue_items`, `saved_folders`, `daily_picks_snapshots`, `daily_picks_snapshot_items`, `session_snapshots`, `session_snapshot_items`, `play_events`, and `track_feedback`.
+- **Preferences (`PreferencesRepository.kt`):** DataStore Preferences storing theme palette, appearance mode, artwork shape, gapless, Acoustic Enhance, crossfade (`0..12s`), headphone disconnect pause, audio focus policy, scan-all-folders flag, short-clip filter threshold, Performance Mode, wavy scrubber, and ambient aura toggles. `safeDataFlow.catch` only swallows `IOException`/`CorruptionException` and rethrows unexpected errors.
+- **Playlist Import/Export & Recap Sharing:** `M3uPlaylistCodec.kt` handles offline M3U import/export; `ListeningRecapRenderer.kt` renders offline listening recap cards locally.
 
 ---
 
@@ -234,6 +237,7 @@ Split across `LyricsModelsAndParser.kt`, `EmbeddedLyricsExtractor.kt`, `OfflineL
 ### Caching, Immutable Snapshots & Future LLM Contract
 - **`TrackIntelligenceCache` (`LocalIntelligenceCache.kt`):** Computes an **FNV-1a 64-bit fingerprint** over the track library state and caches results inside a time-bucketed `ConcurrentHashMap` (capped at **8 buckets**).
 - **`RecommendationSnapshotRepository.kt`:** Stores Daily Picks and Session Mixes as immutable Room snapshots (`daily_picks_snapshots`, `session_snapshots`) and joins them against live `tracks` on read, so deleted files disappear cleanly without rewriting historical snapshots.
+- **Listening history, song radio & feedback (`PlayEventHistory.kt`, `SongRadioAndMixFlow.kt`):** Aggregates durable `play_events` into a cached `ListeningHistoryProfile` (60s TTL in `LibraryRepository`, invalidated on writes/pruning) and applies durable `track_feedback` preferences (e.g., "Less like this") to radio and mix generation.
 - **Future LLM scaffolding (`MusicIntelligenceEngine.kt`) `[Partial]`:** Contains a `SYSTEM_PROMPT`, RFC 8259 JSON output schema contract, and hallucination-safe `parseOutputJson(..., validTrackIds)` validator ready for a future on-device LLM drop-in, though no LLM runtime is currently invoked.
 
 ### Intelligence Engine Data Flow
@@ -241,9 +245,9 @@ Split across `LyricsModelsAndParser.kt`, `EmbeddedLyricsExtractor.kt`, `OfflineL
 ```mermaid
 flowchart TD
     A[Local Audio Files<br/>MediaStore / SAF / FS] --> B[LocalLibraryScanner +<br/>AudioMetadataEnricher]
-    B --> C[(Room DB v6<br/>tracks table)]
-    D[PlaybackController<br/>48ms / 250ms polling] --> E[SignalProcessor<br/>skip -0.22 · complete +0.18 · fav +0.35]
-    E --> F[64-Entry Ring Buffer<br/>in LibraryRepository]
+    B --> C[(Room DB v9<br/>11 tables incl. play_events & track_feedback)]
+    D[CadencePlaybackService +<br/>PlaybackTelemetryTracker] --> E[SignalProcessor<br/>skip -0.22 · complete +0.18 · fav +0.35]
+    E --> F[Durable play_events +<br/>64-Entry Ring Buffer & 60s Profile Cache]
     C --> G[TrackFeatureMatrix<br/>Structure-of-Arrays]
     F --> G
     G --> H[TrackIntelligenceCache<br/>FNV-1a 64-bit · max 8 buckets]
@@ -268,18 +272,14 @@ flowchart TD
 
 ### Technical Debt, Subtle Bugs & Edge Cases
 
-#### Functional / Behavioral Issues
-- **Energy filter wiped in Smart Mix sheet (`DiscoverScreen.kt:350–384`):** `onSelectMood`, `onChangeDiscoveryBalance`, `onToggleSeedFromCurrent`, and `onRegenerate` all pass `energyFilter = null`, silently clearing any energy filter inherited from a Routine Mix card on the user's first interaction.
-- **Hardcoded `90 BPM` default on scanned tracks (`LocalLibraryScanner.kt`):** Both the MediaStore path and `extractSafTrackStage1` hardcode `bpm = 90` without parsing embedded BPM tags. As a result, `deriveThreeMoodTags()` (`DiscoverEditorialSections.kt:1148`) and BPM-dependent scoring in `RecommendationCore` operate on a flat `90 BPM` baseline for real device libraries.
-- **Stale lyrics risk in `FastCacheKey` (`OfflineLyricsLoader.kt:59–65`):** `FastCacheKey` omits `fileLastModifiedMs`, so an in-place `.lrc`/`.elrc` sidecar edit where the audio file size stays unchanged can serve cached stale lyrics on `peekCachedLyrics` until LRU eviction or process restart.
-- **`LibraryScreen` empty-state fallback (`LibraryScreen.kt:311–319`):** Under specific main-hub conditions, `LibraryScreen` silently falls back to `uiState.allTracks` when `displayedTracks` is empty, which could mask an intended empty filter result `[Inferred]`.
-- **Single-player crossfade:** Crossfade (`0..12s`) ramps volume down/up on a single `ExoPlayer` instance rather than crossfading two overlapping players, so tracks never overlap acoustically.
-- **Hi-Fi metric labeling discrepancy (`DiscoverEditorialSections.kt:1576`):** `DiscoverListeningInsightsSection` labels `hiFiTrackCount / totalTrackCount` as `"lossless"`, whereas `Track.isHiFi` also counts lossy `bitrateKbps >= 320` files `[Inferred]`.
+#### Functional / Behavioral Observations
+- **Stale lyrics risk in `FastCacheKey` (`OfflineLyricsLoader.kt`):** `FastCacheKey` omits `fileLastModifiedMs`, so an in-place `.lrc`/`.elrc` sidecar edit where the audio file size stays unchanged can serve cached stale lyrics on `peekCachedLyrics` until LRU eviction or process restart.
+- **`LibraryScreen` empty-state fallback (`LibraryScreen.kt`):** Under specific main-hub conditions, `LibraryScreen` may fall back to `uiState.allTracks` when `displayedTracks` is empty `[Inferred]`.
+- **Transient crossfade player audio effects:** The secondary `crossfadePlayer` used during overlapping crossfade transitions does not attach its own `AcousticEnhanceEngine` / `AudioEffectSessionBroadcaster` session.
+- **Hi-Fi metric labeling (`DiscoverEditorialSections.kt`):** The UI string `insight_lossless_ratio` renders `%1$d/%2$d Hi-Fi` (matching `Track.isHiFi`, which includes lossless and high-bitrate `>= 320 kbps` tracks).
 
 #### Accessibility, Localization & Code Hygiene
-- **Sub-`48.dp` touch targets:** Several secondary interactive controls fall below Material's `48.dp` minimum: `HomeHeaderCircleButton` (`44.dp`), `DiscoverHeaderCircleButton` (`44.dp`), `LibrarySubViewTopBar` back/action buttons (`44.dp`), `DrillDownPinnedHeader` back (`44.dp`), `GlassHeaderCircleButton` (`42.dp`), `LibraryTrackRow` favorite (`36×48.dp`) and overflow (`34×48.dp`), `DiscoverMoodPlaylistsEditorialShelf` `See All` (`34.dp`), `DiscoverSongCard` / `DiscoverSmartMixEditorialSection` play buttons (`38.dp`), `ExpressiveMiniActionPill` (`40.dp`), and `NowPlayingScreen` Shuffle/Repeat (`44.dp`).
 - **Hardcoded UI strings:** `HomeScreen` (`formatHomeSubtitle`, `HomeMoodDisplay`) and parts of `LibraryScreen`, `DiscoverScreen`, and `SettingsScreen` contain hardcoded English literals instead of `strings.xml` entries, hindering localization.
-- **Unused helper:** `resolveHomeHeroFormatBadge()` (`HomeHeroSection.kt:122–132`) appears unused; `HomeJumpBackInHeroCard` directly displays `badge_hifi_short` (`HI-FI`).
-- **Incomplete open-source credits (`AboutSubScreen.kt:81–88`) `[Partial]`:** `AboutThirdPartyCreditsDialog` omits attributions for `DocumentFile`, `AppCompat`, and the bundled font families (`Bricolage Grotesque`, `Plus Jakarta Sans`, `JetBrains Mono`).
-- **Monolithic screen & engine files:** Nine files exceed `1,300` lines, led by `CadenceApp.kt` (2,138), `LibraryScreen.kt` (2,134), `DiscoverEditorialSections.kt` (1,796), `RecommendationCore.kt` (1,784), `PlayerViewModel.kt` (1,671), `HomeScreen.kt` (1,515), `NowPlayingScreen.kt` (1,472), `LocalLibraryScanner.kt` (1,356), and `SettingsScreen.kt` (1,343)—prime candidates for modular decomposition into feature packages.
-- **Schema export disabled:** `CadenceDatabase` sets `exportSchema = false` alongside `fallbackToDestructiveMigration(dropAllTables = true)`, meaning Room migration regressions lack checked-in JSON schema verification artifacts.
+- **Incomplete open-source credits (`AboutSubScreen.kt`) `[Partial]`:** `AboutThirdPartyCreditsDialog` omits attributions for `DocumentFile`, `AppCompat`, and the bundled font families (`Bricolage Grotesque`, `Plus Jakarta Sans`, `JetBrains Mono`).
+- **Historical Room schemas:** `app/schemas/com.example.data.db.CadenceDatabase/` contains checked-in schemas for versions `6`, `7`, and `9` (`1–5.json` and `8.json` are absent).
+- **Large source files:** Several screen and engine files remain large (e.g., `CadenceApp.kt`, `LibraryScreen.kt`, `DiscoverEditorialSections.kt`, `RecommendationCore.kt`, `PlayerViewModel.kt`, `HomeScreen.kt`, `NowPlayingScreen.kt`, `LocalLibraryScanner.kt`, `SettingsScreen.kt`) and could be decomposed further in future refactors.

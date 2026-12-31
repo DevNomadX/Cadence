@@ -133,46 +133,54 @@ class Stage3ListAnimationsTest {
         val queueState = mutableStateOf(listOf(tA, tB, tA, tC).toStableList())
         val perfModeState = mutableStateOf(false)
 
-        composeRule.setContent {
-            CadenceTheme(
-                palette = ExpressivePalette.BERRY,
-                appearanceMode = AppearanceMode.LIGHT,
-                performanceMode = perfModeState.value
-            ) {
-                QueueSheetContent(
-                    queueTracks = queueState.value,
-                    currentQueueIndex = 0,
-                    isPlaying = true,
-                    artworkShape = ExpressiveArtworkShape.SCALLOP,
-                    onSelectQueueIndex = {},
-                    onMoveItem = { _, _ -> },
-                    onRemoveItem = { idx ->
-                        queueState.value = queueState.value.toMutableList().apply { removeAt(idx) }.toStableList()
-                    },
-                    onClearQueue = {},
-                    onSaveAsPlaylist = {}
-                )
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.setContent {
+                CadenceTheme(
+                    palette = ExpressivePalette.BERRY,
+                    appearanceMode = AppearanceMode.LIGHT,
+                    performanceMode = perfModeState.value
+                ) {
+                    QueueSheetContent(
+                        queueTracks = queueState.value,
+                        currentQueueIndex = 0,
+                        isPlaying = true,
+                        artworkShape = ExpressiveArtworkShape.SCALLOP,
+                        onSelectQueueIndex = {},
+                        onMoveItem = { _, _ -> },
+                        onRemoveItem = { idx ->
+                            queueState.value = queueState.value.toMutableList().apply { removeAt(idx) }.toStableList()
+                        },
+                        onClearQueue = {},
+                        onSaveAsPlaylist = {}
+                    )
+                }
             }
-        }
 
-        composeRule.onNodeWithTag("queue_item_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("queue_item_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("queue_item_2").assertIsDisplayed()
-        composeRule.onNodeWithTag("queue_item_3").assertIsDisplayed()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onNodeWithTag("queue_item_0").assertIsDisplayed()
+            composeRule.onNodeWithTag("queue_item_1").assertIsDisplayed()
+            composeRule.onNodeWithTag("queue_item_2").assertIsDisplayed()
+            composeRule.onNodeWithTag("queue_item_3").assertIsDisplayed()
 
-        // Reorder with duplicate tracks present
-        composeRule.runOnIdle {
-            queueState.value = listOf(tA, tC, tB, tA).toStableList()
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("queue_item_1").assertIsDisplayed()
+            // Reorder with duplicate tracks present
+            composeRule.runOnIdle {
+                queueState.value = listOf(tA, tC, tB, tA).toStableList()
+            }
+            composeRule.mainClock.advanceTimeBy(320L)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("queue_item_1").assertIsDisplayed()
 
-        // Remove item while in Performance Mode (no animateItem node attached)
-        composeRule.runOnIdle {
-            perfModeState.value = true
-            queueState.value = listOf(tA, tB, tA).toStableList()
+            // Remove item while in Performance Mode (no animateItem node attached)
+            composeRule.runOnIdle {
+                perfModeState.value = true
+                queueState.value = listOf(tA, tB, tA).toStableList()
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("queue_item_2").assertIsDisplayed()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
         }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("queue_item_2").assertIsDisplayed()
     }
 }

@@ -11,22 +11,22 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 val DisplayFontFamily = FontFamily(
-    Font(R.font.bricolage_grotesque, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.bricolage_grotesque, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.bricolage_grotesque, FontWeight.SemiBold, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.bricolage_grotesque, FontWeight.Bold, FontStyle.Normal, FontLoadingStrategy.Async)
+    Font(R.font.bricolage_grotesque, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.bricolage_grotesque, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.bricolage_grotesque, FontWeight.SemiBold, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.bricolage_grotesque, FontWeight.Bold, FontStyle.Normal, FontLoadingStrategy.Blocking)
 )
 
 val BodyFontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold, FontStyle.Normal, FontLoadingStrategy.Async)
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold, FontStyle.Normal, FontLoadingStrategy.Blocking)
 )
 
 val MonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Async),
-    Font(R.font.jetbrains_mono, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Async)
+    Font(R.font.jetbrains_mono, FontWeight.Normal, FontStyle.Normal, FontLoadingStrategy.Blocking),
+    Font(R.font.jetbrains_mono, FontWeight.Medium, FontStyle.Normal, FontLoadingStrategy.Blocking)
 )
 
 val CadenceTypography = Typography(
@@ -68,9 +68,9 @@ val CadenceTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = DisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.15).sp
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleLarge = TextStyle(
         fontFamily = DisplayFontFamily,
@@ -136,3 +136,38 @@ val CadenceTypography = Typography(
         letterSpacing = 0.6.sp
     )
 )
+
+/**
+ * Companion text tokens for compact badges and editorial roles that sit between standard
+ * Material 3 [CadenceTypography] slots so layouts remain visually identical without inline `.sp` literals.
+ */
+object CadenceTypeTokens {
+    val badgeMicro: TextStyle = TextStyle(
+        fontFamily = MonoFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.4.sp
+    )
+    val badgeCompact: TextStyle = badgeMicro
+    val sectionTitle: TextStyle = TextStyle(
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.2).sp
+    )
+    val lyricLine: TextStyle = TextStyle(
+        fontFamily = BodyFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    )
+    val lyricLineActive: TextStyle = TextStyle(
+        fontFamily = DisplayFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp
+    )
+}
+

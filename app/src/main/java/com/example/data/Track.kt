@@ -129,8 +129,31 @@ data class Track(
     val affinityScore: Float = 0f,
     val moodTags: StableList<SmartMoodTag> = StableList(),
     val artworkColorArgb: Int = 0,
-    val language: String? = null
+    val language: String? = null,
+    val estimatedBpm: Int = 0,
+    val bpmConfidence: Float = 0f,
+    val loudness: Float = -1f,
+    val brightness: Float = -1f,
+    val analysisVersion: Int = 0
 ) {
+    /**
+     * Effective BPM with embedded tags taking strict priority over audio-analysis estimates.
+     * Returns `0` when neither a tag nor a sufficiently confident estimate is available.
+     */
+    val resolvedBpm: Int
+        get() = when {
+            bpm > 0 -> bpm
+            estimatedBpm > 0 && bpmConfidence >= MIN_BPM_ESTIMATE_CONFIDENCE -> estimatedBpm
+            else -> 0
+        }
+
+    /** True when loudness was measured during on-device audio analysis (0..1 range). */
+    val hasMeasuredLoudness: Boolean
+        get() = loudness in 0f..1f
+
+    /** True when brightness was measured during on-device audio analysis (0..1 range). */
+    val hasMeasuredBrightness: Boolean
+        get() = brightness in 0f..1f
     /**
      * Returns precomputed persisted [moodTags] when available, or deterministically classifies
      * this track's multi-label moods in memory with zero I/O.
@@ -287,6 +310,8 @@ data class Track(
         val LOSSLESS_CODECS: Set<String> = setOf(
             "FLAC", "WAV", "ALAC", "AIFF", "APE", "DSD", "PCM", "WV", "TTA"
         )
+        const val MIN_BPM_ESTIMATE_CONFIDENCE: Float = 0.35f
+        const val CURRENT_ANALYSIS_VERSION: Int = 1
     }
 }
 

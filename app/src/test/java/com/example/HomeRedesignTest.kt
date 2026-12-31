@@ -226,7 +226,7 @@ class HomeRedesignTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
         assertEquals("Compact HI-FI badge pill must be 22.dp tall", 22f, hifiBadgeBounds.height.value, 1.5f)
-        composeRule.onNodeWithText("HI-FI", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("LOSSLESS", useUnmergedTree = true).assertIsDisplayed()
 
         val titleBounds = composeRule.onNodeWithTag("home_hero_title", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -260,7 +260,7 @@ class HomeRedesignTest {
         composeRule.onNodeWithTag("home_hero_previous_button", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("home_hero_transport_cluster", useUnmergedTree = true).assertDoesNotExist()
 
-        assertEquals("Wavy scrubber must be 24.dp tall", 24f, waveBounds.height.value, 1.5f)
+        assertEquals("Wavy scrubber touch target must be 48.dp tall", 48f, waveBounds.height.value, 1.5f)
         assertEquals("Play/Pause squircle button must be 48.dp wide", 48f, playBounds.width.value, 1.5f)
         assertEquals("Play/Pause squircle button must be 48.dp tall", 48f, playBounds.height.value, 1.5f)
 
@@ -328,8 +328,8 @@ class HomeRedesignTest {
             val bounds = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertEquals("Bento tile $tag must be 88.dp tall", 88f, bounds.height.value, 2f)
             val iconBounds = composeRule.onNodeWithTag("${tag}_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
-            assertEquals("Icon badge in $tag must be 44.dp", 44f, iconBounds.width.value, 1.5f)
-            assertEquals("Icon badge in $tag must be 44.dp", 44f, iconBounds.height.value, 1.5f)
+            assertEquals("Icon badge in $tag must be 40.dp", 40f, iconBounds.width.value, 1.5f)
+            assertEquals("Icon badge in $tag must be 40.dp", 40f, iconBounds.height.value, 1.5f)
 
             val labelLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             composeRule.onNodeWithText(label, useUnmergedTree = true)

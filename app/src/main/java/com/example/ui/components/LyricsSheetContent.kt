@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -86,8 +85,11 @@ import com.example.data.lyrics.LyricsUiState
 import com.example.data.lyrics.TrackLyrics
 import com.example.playback.PlaybackProgress
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.opaqueOver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -244,7 +246,7 @@ private fun LyricsHeader(
 @Composable
 private fun LyricsEmptyCard() {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = CadenceShapes.cardMedium,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
@@ -619,7 +621,7 @@ private fun LyricLineRow(
 
     val containerColor by animateColorAsState(
         targetValue = if (isActive) {
-            colorScheme.primaryContainer.copy(alpha = 0.28f)
+            colorScheme.primaryContainer.opaqueOver(colorScheme.surfaceContainerLow, 0.30f)
         } else {
             Color.Transparent
         },
@@ -638,11 +640,11 @@ private fun LyricLineRow(
 
     val sungColor = if (line.isBackgroundVocal) colorScheme.secondary else colorScheme.primary
     val upcomingInActiveColor = colorScheme.onSurface.copy(
-        alpha = if (line.isBackgroundVocal) 0.44f else 0.48f
+        alpha = if (line.isBackgroundVocal) 0.44f else 0.70f
     )
     val inactiveColor = when {
         !isSyncedTrack -> colorScheme.onSurface
-        isPast -> colorScheme.onSurfaceVariant.copy(alpha = if (line.isBackgroundVocal) 0.45f else 0.56f)
+        isPast -> colorScheme.onSurfaceVariant.copy(alpha = if (line.isBackgroundVocal) 0.70f else 0.80f)
         else -> colorScheme.onSurfaceVariant.copy(alpha = if (line.isBackgroundVocal) 0.70f else 0.86f)
     }
 
@@ -650,29 +652,23 @@ private fun LyricLineRow(
     // vertically mid-scroll; emphasize the active line via weight, brightness, pill container,
     // and a subtle reading-start-anchored scale (max 1.03f).
     val baseTextStyle = when {
-        line.isBackgroundVocal && isActive -> MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+        line.isBackgroundVocal && isActive -> CadenceTypeTokens.lyricLine.copy(
             fontWeight = FontWeight.SemiBold,
             textDirection = TextDirection.Content
         )
 
-        line.isBackgroundVocal -> MaterialTheme.typography.bodyMedium.copy(
-            fontSize = 15.sp,
-            lineHeight = 22.sp,
+        line.isBackgroundVocal -> CadenceTypeTokens.lyricLine.copy(
             fontWeight = FontWeight.Normal,
             textDirection = TextDirection.Content
         )
 
-        isActive -> MaterialTheme.typography.titleLarge.copy(
-            fontSize = 18.sp,
+        isActive -> CadenceTypeTokens.lyricLineActive.copy(
             lineHeight = 26.sp,
             fontWeight = FontWeight.Bold,
             textDirection = TextDirection.Content
         )
 
-        else -> MaterialTheme.typography.titleLarge.copy(
-            fontSize = 18.sp,
+        else -> CadenceTypeTokens.lyricLineActive.copy(
             lineHeight = 26.sp,
             fontWeight = FontWeight.Medium,
             textDirection = TextDirection.Content
@@ -684,7 +680,7 @@ private fun LyricLineRow(
     val rowModifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = horizontalIndent)
-        .clip(RoundedCornerShape(16.dp))
+        .clip(CadenceShapes.row)
         .then(
             if (timestamp != null) {
                 Modifier
@@ -699,7 +695,7 @@ private fun LyricLineRow(
 
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(16.dp),
+        shape = CadenceShapes.row,
         modifier = rowModifier
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {

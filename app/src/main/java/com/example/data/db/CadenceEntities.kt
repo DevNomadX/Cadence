@@ -57,7 +57,12 @@ data class TrackEntity(
     val affinityScore: Float = 0f,
     val moodTags: String = "",
     val artworkColorArgb: Int = 0,
-    val language: String? = null
+    val language: String? = null,
+    val estimatedBpm: Int = 0,
+    val bpmConfidence: Float = 0f,
+    val loudness: Float = -1f,
+    val brightness: Float = -1f,
+    val analysisVersion: Int = 0
 ) {
     fun toDomain(): Track = Track(
         id = id,
@@ -92,7 +97,12 @@ data class TrackEntity(
         affinityScore = affinityScore,
         moodTags = SmartMoodTag.decode(moodTags),
         artworkColorArgb = artworkColorArgb,
-        language = language
+        language = language,
+        estimatedBpm = estimatedBpm,
+        bpmConfidence = bpmConfidence,
+        loudness = loudness,
+        brightness = brightness,
+        analysisVersion = analysisVersion
     )
 
     companion object {
@@ -135,7 +145,12 @@ data class TrackEntity(
             affinityScore = track.affinityScore,
             moodTags = SmartMoodTag.encode(track.moodTags),
             artworkColorArgb = track.artworkColorArgb,
-            language = track.language
+            language = track.language,
+            estimatedBpm = track.estimatedBpm,
+            bpmConfidence = track.bpmConfidence,
+            loudness = track.loudness,
+            brightness = track.brightness,
+            analysisVersion = track.analysisVersion
         )
     }
 }
@@ -270,5 +285,47 @@ data class SessionSnapshotItemEntity(
     val sessionId: String,
     val position: Int,
     val trackId: String
+)
+
+/**
+ * Append-only listening history event capturing real playback time, outcome, and origin.
+ * Intentionally omits a foreign key to `tracks` so measured listening time and time-of-day
+ * habits survive folder rescans or deleted files. Retained for up to 180 days / 20,000 rows.
+ */
+@Keep
+@Entity(
+    tableName = "play_events",
+    indices = [
+        Index(value = ["trackId"], name = "index_play_events_trackId"),
+        Index(value = ["startedAt"], name = "index_play_events_startedAt"),
+        Index(value = ["outcome"], name = "index_play_events_outcome")
+    ]
+)
+data class PlayEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val trackId: String,
+    val startedAt: Long,
+    val heardMs: Long,
+    val durationMs: Long,
+    val outcome: String,
+    val source: String
+)
+
+/**
+ * Durable user feedback for recommendations (e.g. "Less like this").
+ * Intentionally omits a foreign key to `tracks` so undo/decay state survives rescans cleanly.
+ * Penalty fades exponentially with a 30-day half-life and prunes after 180 days.
+ */
+@Keep
+@Entity(
+    tableName = "track_feedback",
+    indices = [
+        Index(value = ["createdAtMs"], name = "index_track_feedback_createdAtMs")
+    ]
+)
+data class TrackFeedbackEntity(
+    @PrimaryKey val trackId: String,
+    val kind: String,
+    val createdAtMs: Long
 )
 

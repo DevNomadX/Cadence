@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DailyPicksSnapshotEntity::class,
         DailyPicksSnapshotItemEntity::class,
         SessionSnapshotEntity::class,
-        SessionSnapshotItemEntity::class
+        SessionSnapshotItemEntity::class,
+        PlayEventEntity::class,
+        TrackFeedbackEntity::class
     ],
-    version = 6,
+    version = 9,
     exportSchema = true
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -29,6 +31,8 @@ abstract class CadenceDatabase : RoomDatabase() {
     abstract fun queueDao(): QueueDao
     abstract fun folderDao(): FolderDao
     abstract fun recommendationSnapshotDao(): RecommendationSnapshotDao
+    abstract fun playEventDao(): PlayEventDao
+    abstract fun trackFeedbackDao(): TrackFeedbackDao
 
     companion object {
         @Volatile
@@ -121,6 +125,61 @@ abstract class CadenceDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `play_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `heardMs` INTEGER NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `outcome` TEXT NOT NULL,
+                        `source` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_trackId` ON `play_events` (`trackId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_startedAt` ON `play_events` (`startedAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_play_events_outcome` ON `play_events` (`outcome`)"
+                )
+            }
+        }
+
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN estimatedBpm INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN bpmConfidence REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN loudness REAL NOT NULL DEFAULT -1.0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN brightness REAL NOT NULL DEFAULT -1.0")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN analysisVersion INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_feedback` (
+                        `trackId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_track_feedback_createdAtMs` ON `track_feedback` (`createdAtMs`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): CadenceDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -128,7 +187,16 @@ abstract class CadenceDatabase : RoomDatabase() {
                     CadenceDatabase::class.java,
                     "cadence_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

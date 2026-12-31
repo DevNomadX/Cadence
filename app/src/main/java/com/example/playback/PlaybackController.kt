@@ -3,7 +3,6 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Looper
-import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -15,9 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.data.RepeatMode
 import com.example.data.Track
-import com.example.data.intelligence.RawPlaybackEvent
 import com.example.data.intelligence.SignalProcessor
-import com.example.data.intelligence.SignalType
 import com.example.data.lyrics.OfflineLyricsLoader
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -59,20 +56,15 @@ data class PlaybackProgress(
 
 /**
  * Bridges the UI/ViewModel layer with CadencePlaybackService via Media3 MediaController.
- * Splits low-frequency PlaybackState from high-frequency PlaybackProgress to eliminate recomposition storms
- * and forwards bounded playback telemetry through [SignalProcessor].
+ * Splits low-frequency PlaybackState from high-frequency PlaybackProgress to eliminate recomposition storms.
+ * Listening telemetry (plays, completions, skips, checkpoints) is owned exclusively by [CadencePlaybackService].
  */
 class PlaybackController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onTrackPlayStarted: (String) -> Unit,
     private val onQueueChanged: (List<String>) -> Unit,
-    private val onPositionCheckpoint: (String, Long) -> Unit,
     private val onPlaybackError: (String) -> Unit,
-    private val onTrackNaturallyEnded: () -> Unit,
-    private val onTrackCompleted: (String) -> Unit = {},
-    private val onTrackSkippedEarly: (String) -> Unit = {},
-    private val onPlaybackSignalEvent: (RawPlaybackEvent) -> Unit = {}
+    private val onTrackNaturallyEnded: () -> Unit
 ) {
     private val mapper = MediaItemMapper(context)
     private val queueMutex = Mutex()
@@ -83,17 +75,7 @@ class PlaybackController(
     @Volatile
     private var highFrequencyPolling: Boolean = false
     private var pendingAction: (suspend () -> Unit)? = null
-    private var lastRecordedPlayTrackId: String? = null
-    private var lastCheckpointTimeMs: Long = 0L
     private var consecutiveErrorCount: Int = 0
-
-    // Per-playback-session active listening tracker (scrub jumps never inflate active play time)
-    private var sessionTrackId: String? = null
-    private var sessionActivePlayMs: Long = 0L
-    private var lastPollRealtimeMs: Long = 0L
-    private var sessionDurationMs: Long = 0L
-    private var sessionCompletedRecorded: Boolean = false
-    private var sessionSkipRecorded: Boolean = false
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -108,23 +90,9 @@ class PlaybackController(
             }
             syncFromPlayer()
             if (isPlaying) {
-                val activeId = controller?.currentMediaItem?.mediaId
-                if (activeId != null) {
-                    if (activeId != sessionTrackId) {
-                        resetPlaybackSignalSession(activeId, controller?.duration?.takeIf { it > 0L } ?: 0L)
-                    }
-                    if (activeId != lastRecordedPlayTrackId) {
-                        lastRecordedPlayTrackId = activeId
-                        onTrackPlayStarted(activeId)
-                    }
-                }
-                lastPollRealtimeMs = SystemClock.elapsedRealtime()
                 startProgressPolling()
             } else {
-                accumulateActivePlayDelta()
-                lastPollRealtimeMs = 0L
                 stopProgressPolling()
-                saveCheckpointNow()
             }
         }
 
@@ -134,47 +102,17 @@ class PlaybackController(
             }
             syncFromPlayer()
             if (playbackState == Player.STATE_ENDED) {
-                accumulateActivePlayDelta()
-                lastPollRealtimeMs = 0L
                 stopProgressPolling()
-                val endedId = controller?.currentMediaItem?.mediaId ?: sessionTrackId
-                if (endedId != null) {
-                    recordSessionCompletionIfEligible(endedId, forceNaturalEnd = true)
-                }
                 onTrackNaturallyEnded()
             }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val outgoingTrackId = sessionTrackId
             val naturalTransition = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-            if (outgoingTrackId != null) {
-                accumulateActivePlayDelta()
-                if (naturalTransition) {
-                    recordSessionCompletionIfEligible(outgoingTrackId, forceNaturalEnd = true)
-                } else if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
-                    evaluateEarlySkipForOutgoingTrack(outgoingTrackId)
-                }
-            }
-
             syncFromPlayer()
-            val id = mediaItem?.mediaId
             if (naturalTransition) {
                 onTrackNaturallyEnded()
-            }
-            val mc = controller
-            val nextDuration = mc?.duration?.takeIf { it > 0L } ?: 0L
-            resetPlaybackSignalSession(id, nextDuration)
-
-            // Only record play count / reset checkpoint when playback is actually active,
-            // preventing cold-start session restoration from clobbering saved position or playCount.
-            if (id != null && mc != null && (mc.isPlaying || mc.playWhenReady)) {
-                lastPollRealtimeMs = SystemClock.elapsedRealtime()
-                if (id != lastRecordedPlayTrackId || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-                    lastRecordedPlayTrackId = id
-                    onTrackPlayStarted(id)
-                }
             }
         }
 
@@ -327,8 +265,6 @@ class PlaybackController(
                 if (generation != queueGeneration.get()) return@withContext
                 consecutiveErrorCount = 0
                 if (!autoPlay) {
-                    // Prevent restored paused track from triggering spurious playCount increment or auto-start
-                    lastRecordedPlayTrackId = null
                     stopProgressPolling()
                     mc.playWhenReady = false
                 }
@@ -364,7 +300,6 @@ class PlaybackController(
     fun playAtQueueIndex(index: Int) {
         val mc = controller ?: return
         if (index in 0 until mc.mediaItemCount) {
-            captureOutgoingSignalSnapshot(mc)
             mc.seekTo(index, 0L)
             mc.prepare()
             mc.play()
@@ -375,7 +310,6 @@ class PlaybackController(
         val mc = controller ?: return
         if (mc.mediaItemCount <= 0) return
         consecutiveErrorCount = 0
-        captureOutgoingSignalSnapshot(mc)
         _progressState.value = _progressState.value.copy(positionMs = 0L)
         if (mc.hasNextMediaItem()) {
             mc.seekToNextMediaItem()
@@ -408,26 +342,8 @@ class PlaybackController(
         val mc = controller ?: return
         val duration = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
         val target = positionMs.coerceIn(0L, duration.coerceAtLeast(1L))
-        accumulateActivePlayDelta()
-        val activeId = mc.currentMediaItem?.mediaId ?: sessionTrackId
-        if (activeId != null) {
-            // Emit explicit scrub-jump event so SignalProcessor filters it cleanly as noise
-            onPlaybackSignalEvent(
-                RawPlaybackEvent(
-                    trackId = activeId,
-                    activePlayDurationMs = sessionActivePlayMs,
-                    trackDurationMs = duration.coerceAtLeast(0L),
-                    wasScrubJump = true,
-                    timestampMs = System.currentTimeMillis()
-                )
-            )
-        }
-        if (mc.isPlaying) {
-            lastPollRealtimeMs = SystemClock.elapsedRealtime()
-        }
         mc.seekTo(target)
         _progressState.value = _progressState.value.copy(positionMs = target)
-        saveCheckpointNow()
     }
 
     fun setRepeatMode(mode: RepeatMode) {
@@ -585,7 +501,6 @@ class PlaybackController(
 
     private fun startProgressPolling() {
         stopProgressPolling()
-        lastPollRealtimeMs = SystemClock.elapsedRealtime()
         progressJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
                 val mc = controller
@@ -593,105 +508,9 @@ class PlaybackController(
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: 0L
                     _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
-
-                    val activeId = mc.currentMediaItem?.mediaId
-                    if (activeId != null) {
-                        if (activeId != sessionTrackId) {
-                            resetPlaybackSignalSession(activeId, dur)
-                        }
-                        if (dur > 0L) sessionDurationMs = dur
-                        accumulateActivePlayDelta()
-                        if (dur > 0L && sessionActivePlayMs > (dur * COMPLETION_THRESHOLD_RATIO).toLong()) {
-                            recordSessionCompletionIfEligible(activeId, forceNaturalEnd = false)
-                        }
-                    }
-
-                    val now = System.currentTimeMillis()
-                    if (now - lastCheckpointTimeMs >= 5_000L) {
-                        lastCheckpointTimeMs = now
-                        if (activeId != null) {
-                            onPositionCheckpoint(activeId, pos)
-                        }
-                    }
                 }
                 delay(if (highFrequencyPolling) 48L else 250L)
             }
-        }
-    }
-
-    private fun accumulateActivePlayDelta() {
-        val nowElapsed = SystemClock.elapsedRealtime()
-        if (lastPollRealtimeMs > 0L && nowElapsed >= lastPollRealtimeMs) {
-            val delta = (nowElapsed - lastPollRealtimeMs).coerceAtMost(1_000L)
-            sessionActivePlayMs += delta
-        }
-        lastPollRealtimeMs = nowElapsed
-    }
-
-    private fun resetPlaybackSignalSession(trackId: String?, durationMs: Long) {
-        sessionTrackId = trackId
-        sessionActivePlayMs = 0L
-        lastPollRealtimeMs = 0L
-        sessionDurationMs = durationMs.coerceAtLeast(0L)
-        sessionCompletedRecorded = false
-        sessionSkipRecorded = false
-    }
-
-    private fun captureOutgoingSignalSnapshot(mc: MediaController) {
-        val id = mc.currentMediaItem?.mediaId ?: return
-        val dur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
-        if (sessionTrackId != id) {
-            resetPlaybackSignalSession(id, dur)
-        }
-        if (dur > 0L) sessionDurationMs = dur
-        if (mc.isPlaying) {
-            accumulateActivePlayDelta()
-        }
-        evaluateEarlySkipForOutgoingTrack(id)
-    }
-
-    private fun recordSessionCompletionIfEligible(trackId: String, forceNaturalEnd: Boolean) {
-        if (sessionTrackId == trackId && sessionCompletedRecorded) return
-        val dur = sessionDurationMs.takeIf { it > 0L } ?: _progressState.value.durationMs
-        val effectiveActiveMs = if (forceNaturalEnd && dur > 0L && sessionActivePlayMs >= SignalProcessor.MIN_ACTIVE_PLAY_MS) {
-            maxOf(sessionActivePlayMs, dur)
-        } else {
-            sessionActivePlayMs
-        }
-        val rawEvent = RawPlaybackEvent(
-            trackId = trackId,
-            activePlayDurationMs = effectiveActiveMs,
-            trackDurationMs = dur.coerceAtLeast(0L),
-            wasScrubJump = false,
-            wasUserSkip = false,
-            timestampMs = System.currentTimeMillis()
-        )
-        val signal = SignalProcessor.process(rawEvent)
-        if (signal?.type == SignalType.COMPLETION_BOOST) {
-            if (sessionTrackId == trackId) {
-                sessionCompletedRecorded = true
-            }
-            onPlaybackSignalEvent(rawEvent)
-            onTrackCompleted(trackId)
-        }
-    }
-
-    private fun evaluateEarlySkipForOutgoingTrack(trackId: String) {
-        if (sessionTrackId != trackId || sessionCompletedRecorded || sessionSkipRecorded) return
-        val dur = sessionDurationMs.takeIf { it > 0L } ?: _progressState.value.durationMs
-        val rawEvent = RawPlaybackEvent(
-            trackId = trackId,
-            activePlayDurationMs = sessionActivePlayMs,
-            trackDurationMs = dur.coerceAtLeast(0L),
-            wasScrubJump = false,
-            wasUserSkip = true,
-            timestampMs = System.currentTimeMillis()
-        )
-        val signal = SignalProcessor.process(rawEvent)
-        if (signal?.type == SignalType.EARLY_SKIP_PENALTY) {
-            sessionSkipRecorded = true
-            onPlaybackSignalEvent(rawEvent)
-            onTrackSkippedEarly(trackId)
         }
     }
 
@@ -707,14 +526,7 @@ class PlaybackController(
         progressJob = null
     }
 
-    private fun saveCheckpointNow() {
-        val mc = controller ?: return
-        val id = mc.currentMediaItem?.mediaId ?: return
-        onPositionCheckpoint(id, mc.currentPosition.coerceAtLeast(0L))
-    }
-
     fun releaseController() {
-        saveCheckpointNow()
         stopProgressPolling()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

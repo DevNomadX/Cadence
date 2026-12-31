@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.StableList
 import com.example.data.toStableList
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Keep
@@ -193,7 +194,7 @@ object AudioOutputMonitor {
     }
 
     private fun resolveSystemSelectedRouteHint(context: Context): Pair<AudioOutputRouteType, String>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
         return runCatching {
             val controller = MediaRouter2.getInstance(context).systemController
             val route = controller.selectedRoutes.firstOrNull() ?: return null
@@ -275,6 +276,10 @@ object AudioOutputMonitor {
     }
 }
 
+private val audioRouteExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "cadence-audio-route").apply { isDaemon = true }
+}
+
 /**
  * Lifecycle-safe Compose observer for active Android audio output routes.
  * Registers [AudioDeviceCallback] strictly while composed and always unregisters in onDispose.
@@ -293,7 +298,8 @@ fun rememberAudioOutputState(): AudioOutputState {
         val disposed = AtomicBoolean(false)
 
         fun refreshAsync() {
-            val worker = Thread {
+            audioRouteExecutor.execute {
+                if (disposed.get()) return@execute
                 val updated = runCatching { AudioOutputMonitor.queryAudioOutputState(appContext) }.getOrNull()
                 if (!disposed.get() && updated != null) {
                     mainHandler.post {
@@ -303,9 +309,6 @@ fun rememberAudioOutputState(): AudioOutputState {
                     }
                 }
             }
-            worker.isDaemon = true
-            worker.name = "cadence-audio-route"
-            worker.start()
         }
 
         if (audioManager == null) {

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,10 +81,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -99,6 +103,8 @@ import com.example.R
 import com.example.data.AudioQualitySpec
 import com.example.data.Track
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
@@ -326,10 +332,23 @@ fun WavyExpressiveSlider(
         )
     }
 
+    val scrubberDesc = stringResource(R.string.scrubber_cd)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(SCRUBBER_TOUCH_HEIGHT_DP.dp)
+            .semantics {
+                contentDescription = scrubberDesc
+                val currentVal = if (isDragging) dragFraction else progressProvider().coerceIn(0f, 1f)
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = currentVal,
+                    range = 0f..1f
+                )
+                setProgress { target ->
+                    latestOnSeek(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
             .testTag("playback_scrubber")
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -413,8 +432,10 @@ fun WavyExpressiveSlider(
                     var x = startX
                     var isFirst = true
                     while (x <= activeEndX) {
-                        val distFromEdge = ((activeEndX - x) / edgeTaperPx).coerceIn(0f, 1f)
-                        val startTaper = ((x - startX) / startTaperPx).coerceAtLeast(0f).coerceAtMost(1f)
+                        val rawEdge = ((activeEndX - x) / edgeTaperPx).coerceIn(0f, 1f)
+                        val distFromEdge = rawEdge * rawEdge * (3f - 2f * rawEdge)
+                        val rawStart = ((x - startX) / startTaperPx).coerceIn(0f, 1f)
+                        val startTaper = rawStart * rawStart * (3f - 2f * rawStart)
                         val angle = (x - startX) * twoPiOverWave - phase
                         val y = centerY + sin(angle) * maxAmp * (distFromEdge * startTaper)
                         if (isFirst) {
@@ -502,7 +523,8 @@ fun MorphingPlayPauseButton(
     isPlaying: Boolean,
     isPreparing: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 76.dp
 ) {
     val performanceMode = LocalPerformanceMode.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -521,11 +543,13 @@ fun MorphingPlayPauseButton(
         ).value
     }
 
+    val playingCorner = size * (24f / 76f)
+    val pausedCorner = size * 0.5f
     val cornerRadius = if (performanceMode) {
-        if (isPlaying) 24.dp else 38.dp
+        if (isPlaying) playingCorner else pausedCorner
     } else {
         animateDpAsState(
-            targetValue = if (isPlaying) 24.dp else 38.dp,
+            targetValue = if (isPlaying) playingCorner else pausedCorner,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessLow
@@ -534,6 +558,8 @@ fun MorphingPlayPauseButton(
         ).value
     }
 
+    val indicatorSize = size * (28f / 76f)
+    val iconSize = size * (36f / 76f)
     val labelText = stringResource(
         if (isPlaying) R.string.action_pause else R.string.action_play
     )
@@ -546,7 +572,7 @@ fun MorphingPlayPauseButton(
         tonalElevation = if (performanceMode) 0.dp else 6.dp,
         shadowElevation = if (performanceMode) 0.dp else 6.dp,
         modifier = modifier
-            .size(76.dp)
+            .size(size)
             .let { if (scale != 1f) it.scale(scale) else it }
             .clip(buttonShape)
             .clickable(
@@ -563,7 +589,7 @@ fun MorphingPlayPauseButton(
         Box(contentAlignment = Alignment.Center) {
             if (isPreparing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(indicatorSize),
                     color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 3.dp
                 )
@@ -571,7 +597,7 @@ fun MorphingPlayPauseButton(
                 Icon(
                     imageVector = if (isPlaying) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             } else {
                 AnimatedContent(
@@ -591,7 +617,7 @@ fun MorphingPlayPauseButton(
                     Icon(
                         imageVector = if (playing) CadenceIcons.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(iconSize)
                     )
                 }
             }
@@ -603,7 +629,7 @@ fun MorphingPlayPauseButton(
  * Hardware-accelerated convex shape for compact scrolling list thumbnails (Library, Queue,
  * Playlists, Mini-Player) so low-end GPUs never allocate per-row stencil-buffer clip paths.
  */
-val FastListThumbnailShape: Shape = RoundedCornerShape(14.dp)
+val FastListThumbnailShape: Shape = CadenceShapes.small
 
 /**
  * Shared target pixel decode size for all list rows, shortcut cards, LazyRow shelves,
@@ -967,7 +993,7 @@ fun Modifier.ambientAuraBackdrop(
     return this.then(cachedAuraModifier)
 }
 
-private val HiFiBadgeShape: Shape = RoundedCornerShape(6.dp)
+private val HiFiBadgeShape: Shape = CadenceShapes.micro
 
 /**
  * Lightweight, opaque Material 3 Expressive Hi-Fi audio quality badge.
@@ -1012,7 +1038,7 @@ fun HiFiQualityBadge(
     }
 }
 
-private val AudioSpecPanelShape: Shape = RoundedCornerShape(14.dp)
+private val AudioSpecPanelShape: Shape = CadenceShapes.small
 
 /**
  * Crisp 3-bar vertical rounded audio waveform icon drawn cleanly inside 14dp × 14dp.
@@ -1099,49 +1125,55 @@ fun ExpandableAudioQualityBadge(
             .then(containerAnimModifier),
         horizontalAlignment = Alignment.Start
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .testTag("now_playing_hifi_badge")
-                .height(32.dp)
+                .heightIn(min = 48.dp)
                 .clip(CircleShape)
-                .background(color = pillContainer, shape = CircleShape)
-                .border(BorderStroke(1.dp, pillBorder), CircleShape)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = toggleLabel,
                     onClick = onToggleExpanded
                 )
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .testTag("now_playing_hifi_badge"),
+            contentAlignment = Alignment.CenterStart
         ) {
-            AudioWaveformMiniIcon(
-                tint = scheme.primary,
+            Row(
                 modifier = Modifier
-                    .size(14.dp)
-                    .testTag("audio_badge_waveform_icon")
-            )
-            Text(
-                text = spec.headline,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp
-                ),
-                color = pillContent,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(14.dp)
-                    .graphicsLayer { rotationZ = chevronRotation }
-                    .testTag("audio_badge_chevron")
-            )
+                    .heightIn(min = 32.dp)
+                    .background(color = pillContainer, shape = CircleShape)
+                    .border(BorderStroke(1.dp, pillBorder), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AudioWaveformMiniIcon(
+                    tint = scheme.primary,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .testTag("audio_badge_waveform_icon")
+                )
+                Text(
+                    text = spec.headline,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = pillContent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
+                        .testTag("audio_badge_chevron")
+                )
+            }
         }
 
         if (expanded && spec.detailItems.isNotEmpty()) {
@@ -1176,7 +1208,7 @@ fun ExpandableAudioQualityBadge(
                         Text(
                             text = item.label.uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
                                 letterSpacing = 0.6.sp
                             ),
                             color = scheme.onSurfaceVariant,

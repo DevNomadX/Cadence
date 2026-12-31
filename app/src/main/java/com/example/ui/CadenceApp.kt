@@ -33,6 +33,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,14 +63,17 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.annotation.Keep
@@ -118,6 +122,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -144,16 +149,19 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.ui.components.BlurRenderMode
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
-import com.example.ui.components.FastListThumbnailShape
 import com.example.ui.components.FrostedBlurBackingLayer
 import com.example.ui.components.LocalBlurEffectsEnabled
 import com.example.ui.components.LocalCurrentArtworkUri
+import com.example.ui.theme.CadenceBorders
+import com.example.ui.theme.CadenceShapes
+import com.example.ui.theme.CadenceSpacing
 import com.example.ui.components.NowPlayingBlurredArtworkBackdrop
 import com.example.ui.components.ambientAuraBackdrop
 import com.example.ui.components.resolveBlurRenderMode
 import com.example.ui.components.resolveFrostedSurfaceColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.PlayerViewModel
+import com.example.ui.player.UndoSnackbarEvent
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -237,8 +245,10 @@ fun CadenceApp(
 
     CadenceSnackbarObserver(
         snackbarFlow = viewModel.snackbarMessage,
+        undoSnackbarFlow = viewModel.undoSnackbar,
         snackbarHostState = snackbarHostState,
-        onShown = viewModel::clearSnackbar
+        onShown = viewModel::clearSnackbar,
+        onUndoShown = viewModel::clearUndoSnackbar
     )
 
     val audioFilesLauncher = rememberLauncherForActivityResult(
@@ -336,8 +346,16 @@ fun CadenceApp(
                     readAudioPermissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
                 }
             } else {
-                // On Android <= 12, use zero-permission SAF folder picker to comply strictly with Play storage rules
-                folderPickerLauncher.launch(null)
+                // On Android <= 12, honor an existing grant from onboarding; otherwise use zero-permission SAF picker
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    viewModel.scanDeviceMediaStore()
+                } else {
+                    folderPickerLauncher.launch(null)
+                }
             }
         }
     }
@@ -505,7 +523,7 @@ fun CadenceApp(
                     isPlaying = nowPlaying.isPlaying
                 )
         ) {
-            val useNavigationRail = maxWidth >= 720.dp
+            val useNavigationRail = maxWidth >= 840.dp
 
             CadenceScanGate(
                 scanStateFlow = viewModel.scanState,
@@ -760,6 +778,8 @@ fun CadenceApp(
                             onCreatePlaylistWithCurrent = onCreatePlaylistWithCurrent,
                             onPlayNextCurrent = onPlayNextCurrent,
                             onAddCurrentToQueue = onAddCurrentToQueue,
+                            onStartRadio = viewModel::startSongRadio,
+                            onLessLikeThis = viewModel::markLessLikeThis,
                             onSelectSleepTimer = viewModel::setSleepTimer,
                             lyricsStateFlow = viewModel.lyricsState,
                             onRequestLyrics = viewModel::loadLyricsForTrack,
@@ -780,8 +800,8 @@ fun CadenceApp(
                                 bottom = when {
                                     isPlayerExpanded -> 24.dp
                                     !showFloatingDock -> 16.dp
-                                    showMiniPlayer -> 154.dp
-                                    else -> 84.dp
+                                    showMiniPlayer -> 168.dp
+                                    else -> 96.dp
                                 }
                             )
                     )
@@ -1207,6 +1227,8 @@ private fun LibraryTabHost(
     val onRenamePlaylist = remember(viewModel) { viewModel::renamePlaylist }
     val onDeletePlaylist = remember(viewModel) { viewModel::deletePlaylist }
     val onRemoveTrack = remember(viewModel) { viewModel::removeTrack }
+    val onStartRadio = remember(viewModel) { viewModel::startSongRadio }
+    val onLessLikeThis = remember(viewModel) { viewModel::markLessLikeThis }
 
     LibraryScreen(
         uiState = libraryState,
@@ -1237,6 +1259,8 @@ private fun LibraryTabHost(
         onOpenSettings = onOpenSettings,
         onImportM3u = onImportM3u,
         onExportPlaylistM3u = onExportPlaylistM3u,
+        onStartRadio = onStartRadio,
+        onLessLikeThis = onLessLikeThis,
         scanStateFlow = viewModel.scanState,
         searchFocusNonce = searchFocusNonce,
         isActiveTab = isActiveTab
@@ -1268,6 +1292,10 @@ private fun DiscoverTabHost(
     val onSaveMixAsPlaylist = remember(viewModel) { viewModel::saveSmartPlaylist }
     val onUpdateTuneConfig = remember(viewModel) { viewModel::updateDiscoverTuneConfig }
     val onResetTuneConfig = remember(viewModel) { viewModel::resetDiscoverTuneConfig }
+    val onStartRadio = remember(viewModel) { viewModel::startSongRadio }
+    val onLessLikeThis = remember(viewModel) { viewModel::markLessLikeThis }
+    val onPlayNext = remember(viewModel) { viewModel::playNext }
+    val onAddToQueue = remember(viewModel) { viewModel::addToQueue }
 
     DiscoverScreen(
         uiState = discoverState,
@@ -1288,7 +1316,11 @@ private fun DiscoverTabHost(
         onResetTuneConfig = onResetTuneConfig,
         onGenerateTunedSmartPlaylist = onGenerateTunedSmartPlaylist,
         onOpenSearch = onOpenSearch,
-        onSaveRecapImage = onSaveRecapImage
+        onSaveRecapImage = onSaveRecapImage,
+        onStartRadio = onStartRadio,
+        onLessLikeThis = onLessLikeThis,
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue
     )
 }
 
@@ -1382,7 +1414,7 @@ internal fun FloatingBottomDockOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = CadenceSpacing.screenHorizontal),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1486,7 +1518,7 @@ internal fun FloatingMiniPlayerPill(
         background = bg,
         mode = blurMode,
         defaultOpaqueAlpha = 0.96f
-    )
+    ).opaqueOver(bg, if (blurMode == BlurRenderMode.NONE) 1f else 0.96f)
     val targetPillBorder = miniColors.borderColor.opaqueOver(bg, 0.85f)
     val pillBg = if (performanceMode || !artworkColorsEnabled) {
         targetPillBg
@@ -1522,7 +1554,7 @@ internal fun FloatingMiniPlayerPill(
         color = pillBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, pillBorder),
+        border = BorderStroke(CadenceBorders.width, pillBorder),
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 460.dp)
@@ -1664,7 +1696,7 @@ internal fun FloatingMiniPlayerPill(
                         isPlaying = isPlaying,
                         animateScale = false,
                         decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                        shapeOverride = FastListThumbnailShape,
+                        shapeOverride = CadenceShapes.thumbnail,
                         showHairlineBorder = true,
                         modifier = Modifier
                             .size(44.dp)
@@ -1728,6 +1760,7 @@ internal fun FloatingMiniPlayerPill(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
                         .height(2.dp)
                 )
             }
@@ -1749,8 +1782,17 @@ private fun MiniPlayerProgressIndicator(
     modifier: Modifier = Modifier
 ) {
     val progressState = progressFlow.collectAsStateWithLifecycle()
+    val currentProgress = progressState.value
+    val semanticsDur = currentProgress.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(1L)
+    val semanticsFraction = (currentProgress.positionMs.coerceIn(0L, semanticsDur).toFloat() / semanticsDur.toFloat()).coerceIn(0f, 1f)
 
-    Canvas(modifier = modifier.testTag("mini_player_progress_bar")) {
+    Canvas(
+        modifier = modifier
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(semanticsFraction, 0f..1f)
+            }
+            .testTag("mini_player_progress_bar")
+    ) {
         val progress = progressState.value
         val dur = progress.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(1L)
         val fraction = (progress.positionMs.coerceIn(0L, dur).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
@@ -1824,7 +1866,7 @@ internal fun FloatingExpressiveNavDock(
         background = bg,
         mode = blurMode,
         defaultOpaqueAlpha = 0.96f
-    )
+    ).opaqueOver(bg, if (blurMode == BlurRenderMode.NONE) 1f else 0.96f)
     val dockBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.85f)
     val activePillBg = MaterialTheme.colorScheme.primaryContainer.opaqueOver(dockBg, 1f)
     val inactivePillBg = MaterialTheme.colorScheme.surfaceContainer.opaqueOver(dockBg, 0.82f)
@@ -1836,7 +1878,7 @@ internal fun FloatingExpressiveNavDock(
         color = dockBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, dockBorder),
+        border = BorderStroke(CadenceBorders.width, dockBorder),
         modifier = modifier
             .wrapContentWidth()
             .testTag("floating_nav_dock")
@@ -1909,11 +1951,16 @@ private fun FloatingNavTabPill(
             .widthIn(min = 50.dp)
             .clip(CircleShape)
             .background(color = containerColor, shape = CircleShape)
-            .clickable(
+            .selectable(
+                selected = selected,
                 role = Role.Tab,
-                onClickLabel = tabLabel,
                 onClick = onClick
             )
+            .semantics(mergeDescendants = true) {
+                if (!selected) {
+                    contentDescription = tabLabel
+                }
+            }
             .padding(horizontal = 14.dp)
             .testTag("nav_${tab.route}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -1921,7 +1968,7 @@ private fun FloatingNavTabPill(
     ) {
         Icon(
             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-            contentDescription = tabLabel,
+            contentDescription = null,
             tint = contentColor,
             modifier = Modifier.size(22.dp)
         )
@@ -1974,14 +2021,30 @@ private fun FloatingNavTabPill(
 @Composable
 private fun CadenceSnackbarObserver(
     snackbarFlow: StateFlow<String?>,
+    undoSnackbarFlow: StateFlow<UndoSnackbarEvent?>,
     snackbarHostState: SnackbarHostState,
-    onShown: () -> Unit
+    onShown: () -> Unit,
+    onUndoShown: () -> Unit
 ) {
     val message by snackbarFlow.collectAsStateWithLifecycle()
+    val undoEvent by undoSnackbarFlow.collectAsStateWithLifecycle()
     LaunchedEffect(message) {
         message?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             onShown()
+        }
+    }
+    LaunchedEffect(undoEvent?.id) {
+        undoEvent?.let { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
+                duration = SnackbarDuration.Short
+            )
+            onUndoShown()
+            if (result == SnackbarResult.ActionPerformed) {
+                event.onUndo()
+            }
         }
     }
 }
@@ -2001,27 +2064,34 @@ private fun CadenceScanGate(
         scanStateFlow.map { it.isScanning }.distinctUntilChanged()
     }
     val isScanning by isScanningFlow.collectAsStateWithLifecycle(initialValue = scanStateFlow.value.isScanning)
+    var dismissedToBackground by remember { mutableStateOf(false) }
+    LaunchedEffect(isScanning) {
+        if (!isScanning) dismissedToBackground = false
+    }
+    val showFullScreenScan = isScanning && !dismissedToBackground
     val performanceMode = LocalPerformanceMode.current
 
     if (performanceMode) {
-        if (isScanning) {
+        if (showFullScreenScan) {
             FullScreenScanningHost(
                 scanStateFlow = scanStateFlow,
-                artworkShape = artworkShape
+                artworkShape = artworkShape,
+                onContinueInBackground = { dismissedToBackground = true }
             )
         } else {
             content()
         }
     } else {
         AnimatedContent(
-            targetState = isScanning,
+            targetState = showFullScreenScan,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "cadence_scan_gate"
         ) { scanning ->
             if (scanning) {
                 FullScreenScanningHost(
                     scanStateFlow = scanStateFlow,
-                    artworkShape = artworkShape
+                    artworkShape = artworkShape,
+                    onContinueInBackground = { dismissedToBackground = true }
                 )
             } else {
                 content()
@@ -2033,12 +2103,14 @@ private fun CadenceScanGate(
 @Composable
 private fun FullScreenScanningHost(
     scanStateFlow: StateFlow<ScanState>,
-    artworkShape: ExpressiveArtworkShape
+    artworkShape: ExpressiveArtworkShape,
+    onContinueInBackground: (() -> Unit)? = null
 ) {
     val scanState by scanStateFlow.collectAsStateWithLifecycle()
     FullScreenScanningView(
         scanState = scanState,
-        artworkShape = artworkShape
+        artworkShape = artworkShape,
+        onContinueInBackground = onContinueInBackground
     )
 }
 
@@ -2046,11 +2118,13 @@ private fun FullScreenScanningHost(
 internal fun FullScreenScanningView(
     scanState: ScanState,
     artworkShape: ExpressiveArtworkShape,
+    onContinueInBackground: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val performanceMode = LocalPerformanceMode.current
-    // Absorb back presses gracefully while indexing batch writes so the scan finishes intact
-    BackHandler(enabled = true) {}
+    BackHandler(enabled = true) {
+        onContinueInBackground?.invoke()
+    }
 
     val pulseScale = if (performanceMode) {
         1f
@@ -2206,6 +2280,22 @@ internal fun FullScreenScanningView(
                     .fillMaxWidth()
                     .testTag("scanning_detail_text")
             )
+
+            if (onContinueInBackground != null) {
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(
+                    onClick = onContinueInBackground,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .height(CadenceSpacing.minTouchTarget)
+                        .testTag("scanning_background_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.scanning_continue_background),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
         }
     }
 }
@@ -2246,7 +2336,7 @@ internal fun ExpressiveWavyScanProgressIndicator(
         )
     }
 
-    val indeterminateSweepState = if (progress == null) {
+    val indeterminateSweepState = if (progress == null && !performanceMode) {
         val transition = rememberInfiniteTransition(label = "scan_wavy_indeterminate")
         transition.animateFloat(
             initialValue = -0.35f,

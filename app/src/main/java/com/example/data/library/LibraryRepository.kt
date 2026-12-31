@@ -12,14 +12,21 @@ import com.example.data.Track
 import com.example.data.TrackGroup
 import com.example.data.db.CadenceDatabase
 import com.example.data.db.LanguageCategory
+import com.example.data.db.PlayEventDao
 import com.example.data.db.PlaylistEntity
 import com.example.data.db.PlaylistTrackEntity
+import com.example.data.db.TrackFeedbackDao
+import com.example.data.intelligence.ListeningHistoryProfile
+import com.example.data.intelligence.PlayEventHistoryAnalyzer
+import com.example.data.intelligence.PlayEventRecord
 import com.example.data.intelligence.PlaybackSignal
 import com.example.data.intelligence.RawPlaybackEvent
 import com.example.data.intelligence.RecommendationCore
 import com.example.data.intelligence.RecommendationSnapshotRepository
 import com.example.data.intelligence.SignalProcessor
 import com.example.data.intelligence.SignalType
+import com.example.data.intelligence.TrackFeatureMatrix
+import com.example.data.intelligence.TrackFeedbackRecord
 import com.example.data.language.SongLanguageDetector
 import com.example.data.toStableList
 import kotlinx.coroutines.Dispatchers
@@ -47,9 +54,9 @@ class LibraryRepository(
     private val queueDao by lazy { database.queueDao() }
     private val folderDao by lazy { database.folderDao() }
     private val recommendationSnapshotDao by lazy { database.recommendationSnapshotDao() }
+    private val playEventDao by lazy { database.playEventDao() }
+    private val trackFeedbackDao by lazy { database.trackFeedbackDao() }
     private val artworkCache = ArtworkCacheManager(appContext)
-    private val recentSignalsLock = Any()
-    private val recentSignals = ArrayDeque<PlaybackSignal>(MAX_RECENT_SIGNALS)
 
     val recommendationSnapshots: RecommendationSnapshotRepository by lazy {
         RecommendationSnapshotRepository(
@@ -69,6 +76,17 @@ class LibraryRepository(
 
     val scanState: StateFlow<ScanState> get() = scanner.scanState
 
+    val audioAnalysisRunner: AudioAnalysisRunner by lazy {
+        AudioAnalysisRunner(
+            trackDao = trackDao,
+            decoder = MediaCodecAudioAnalyzer(appContext),
+            conditionChecker = AndroidAnalysisConditionChecker(
+                context = appContext,
+                isScanningProvider = { scanner.scanState.value.isScanning }
+            )
+        )
+    }
+
     val allTracksFlow: Flow<List<Track>> by lazy {
         trackDao.observeAllTracks()
             .map { entities -> entities.map { it.toDomain() } }
@@ -84,6 +102,23 @@ class LibraryRepository(
         trackDao.observeTracksByLanguage(language)
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(Dispatchers.Default)
+
+    val playEventsFlow: Flow<List<PlayEventRecord>> by lazy {
+        playEventDao.observeAllEvents()
+            .map { entities -> entities.map { PlayEventRecord.fromEntity(it) } }
+            .flowOn(Dispatchers.Default)
+    }
+
+    val totalHeardMsFlow: Flow<Long> by lazy {
+        playEventDao.observeTotalHeardMs()
+            .flowOn(Dispatchers.IO)
+    }
+
+    val trackFeedbackFlow: Flow<List<TrackFeedbackRecord>> by lazy {
+        trackFeedbackDao.observeAllFeedback()
+            .map { rows -> rows.map { TrackFeedbackRecord.fromEntity(it) } }
+            .flowOn(Dispatchers.Default)
+    }
 
     val playlistsFlow: Flow<List<PlaylistSummary>> by lazy {
         combine(
@@ -109,19 +144,6 @@ class LibraryRepository(
                 rows.map { SavedFolderItem(it.treeUri, it.displayName, it.lastScannedAt) }
             }
             .flowOn(Dispatchers.Default)
-    }
-
-    fun recentSignalsSnapshot(): List<PlaybackSignal> = synchronized(recentSignalsLock) {
-        recentSignals.toList()
-    }
-
-    private fun appendRecentSignal(signal: PlaybackSignal) {
-        synchronized(recentSignalsLock) {
-            recentSignals.addLast(signal)
-            while (recentSignals.size > MAX_RECENT_SIGNALS) {
-                recentSignals.removeFirst()
-            }
-        }
     }
 
     suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
@@ -155,6 +177,18 @@ class LibraryRepository(
 
     suspend fun backfillMissingLanguages(): Int = scanner.backfillMissingLanguages()
 
+    suspend fun runBackgroundAudioAnalysis(
+        batchSize: Int = AudioAnalysisRunner.DEFAULT_BATCH_SIZE,
+        maxBatches: Int = Int.MAX_VALUE
+    ): AudioAnalysisBatchSummary = audioAnalysisRunner.runPendingAnalysis(
+        batchSize = batchSize,
+        maxBatches = maxBatches
+    )
+
+    fun observePendingAudioAnalysisCount(): Flow<Int> =
+        trackDao.observePendingAudioAnalysisCount(Track.CURRENT_ANALYSIS_VERSION)
+            .flowOn(Dispatchers.IO)
+
     /**
      * Re-evaluates a track's language once embedded or sidecar `.lrc` lyrics are loaded,
      * persisting the refined language into Room if it upgrades the current classification.
@@ -183,22 +217,121 @@ class LibraryRepository(
         }
     }
 
+    private data class CachedHistoryProfile(
+        val builtAtMs: Long,
+        val profile: ListeningHistoryProfile?
+    )
+
+    @Volatile
+    private var cachedHistoryProfile: CachedHistoryProfile? = null
+
+    internal fun invalidateHistoryProfileCache() {
+        cachedHistoryProfile = null
+    }
+
     suspend fun pruneAllFolderTracksIfNoScope(): Int = withContext(Dispatchers.IO) {
         val toRemove = trackDao.getAllTracksOnce()
             .filter { it.isUserImported && it.folderPath != "imported" }
             .map { it.id }
         if (toRemove.isNotEmpty()) {
             trackDao.syncFolderTracks(upserts = emptyList(), deleteIds = toRemove)
+            invalidateHistoryProfileCache()
         }
         toRemove.size
     }
 
     private suspend fun recalculateAndCacheAffinity(trackId: String) {
         val updated = trackDao.getTrackById(trackId) ?: return
+        val domainTrack = updated.toDomain()
+        val nowMs = System.currentTimeMillis()
+        val historyProfile = loadHistoryProfileIfSufficient(nowMs)
         val score = withContext(Dispatchers.Default) {
-            RecommendationCore.computeAffinityBreakdown(updated.toDomain()).score
+            RecommendationCore.computeAffinityBreakdown(
+                track = domainTrack,
+                nowMs = nowMs,
+                historyProfile = historyProfile
+            ).score
         }
         trackDao.updateAffinityScore(trackId, score)
+    }
+
+    private suspend fun loadHistoryProfileIfSufficient(nowMs: Long): ListeningHistoryProfile? {
+        val cached = cachedHistoryProfile
+        if (cached != null && nowMs - cached.builtAtMs in 0L..HISTORY_PROFILE_CACHE_TTL_MS) {
+            return cached.profile
+        }
+        val events = playEventDao.getEventsSince(nowMs - PlayEventDao.RETENTION_MS)
+        if (events.size < PlayEventHistoryAnalyzer.MIN_EVENTS_FOR_DECAY) {
+            cachedHistoryProfile = CachedHistoryProfile(builtAtMs = nowMs, profile = null)
+            return null
+        }
+        val maskMap = trackDao.getAllTracksOnce().associate { entity ->
+            val t = entity.toDomain()
+            t.id to TrackFeatureMatrix.encodeCategoryBitmask(t)
+        }
+        val records = events.map { PlayEventRecord.fromEntity(it) }
+        val built = withContext(Dispatchers.Default) {
+            PlayEventHistoryAnalyzer.buildProfile(
+                events = records,
+                trackCategoryMaskById = maskMap,
+                nowMs = nowMs
+            )
+        }
+        cachedHistoryProfile = CachedHistoryProfile(builtAtMs = nowMs, profile = built)
+        return built
+    }
+
+    suspend fun recordPlayEvent(
+        event: PlayEventRecord,
+        nowMs: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        if (event.trackId.isBlank()) return@withContext
+        val cutoffMs = nowMs - PlayEventDao.RETENTION_MS
+        playEventDao.insertAndPrune(
+            event = event.toEntity(),
+            cutoffMs = cutoffMs,
+            maxRows = PlayEventDao.MAX_ROWS
+        )
+        invalidateHistoryProfileCache()
+        recalculateAndCacheAffinity(event.trackId)
+    }
+
+    suspend fun prunePlayEvents(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        val cutoffMs = nowMs - PlayEventDao.RETENTION_MS
+        playEventDao.pruneToRetention(
+            cutoffMs = cutoffMs,
+            maxRows = PlayEventDao.MAX_ROWS
+        )
+        invalidateHistoryProfileCache()
+    }
+
+    suspend fun getRecentPlayEventsOnce(nowMs: Long = System.currentTimeMillis()): List<PlayEventRecord> =
+        withContext(Dispatchers.IO) {
+            playEventDao.getEventsSince(nowMs - PlayEventDao.RETENTION_MS)
+                .map { PlayEventRecord.fromEntity(it) }
+        }
+
+    suspend fun markLessLikeThis(
+        trackId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        if (trackId.isBlank()) return@withContext
+        trackFeedbackDao.upsertFeedback(
+            TrackFeedbackRecord(
+                trackId = trackId,
+                kind = TrackFeedbackDao.KIND_LESS_LIKE_THIS,
+                createdAtMs = nowMs
+            ).toEntity()
+        )
+    }
+
+    suspend fun undoLessLikeThis(trackId: String) = withContext(Dispatchers.IO) {
+        if (trackId.isBlank()) return@withContext
+        trackFeedbackDao.deleteFeedback(trackId)
+    }
+
+    suspend fun pruneTrackFeedback(nowMs: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        trackFeedbackDao.pruneOlderThan(nowMs - TrackFeedbackDao.RETENTION_MS)
     }
 
     suspend fun removeSavedFolder(treeUri: String) = withContext(Dispatchers.IO) {
@@ -222,7 +355,6 @@ class LibraryRepository(
      */
     suspend fun processPlaybackEvent(event: RawPlaybackEvent): PlaybackSignal? = withContext(Dispatchers.IO) {
         val signal = SignalProcessor.process(event) ?: return@withContext null
-        appendRecentSignal(signal)
         when (signal.type) {
             SignalType.COMPLETION_BOOST -> {
                 trackDao.recordCompletedPlay(signal.trackId, signal.timestampMs)
@@ -242,22 +374,15 @@ class LibraryRepository(
         val current = trackDao.getTrackById(trackId) ?: return@withContext false
         val newValue = !current.isFavorite
         trackDao.setFavorite(trackId, newValue)
-        if (newValue) {
-            SignalProcessor.processFavoriteToggle(
-                trackId = trackId,
-                isFavorite = true,
-                trackDurationMs = current.durationMs,
-                timestampMs = System.currentTimeMillis()
-            )?.let { appendRecentSignal(it) }
-        }
         recalculateAndCacheAffinity(trackId)
         newValue
     }
 
-    suspend fun recordTrackPlay(trackId: String) = withContext(Dispatchers.IO) {
-        trackDao.recordPlay(trackId, System.currentTimeMillis())
-        recalculateAndCacheAffinity(trackId)
-    }
+    suspend fun recordTrackPlay(trackId: String, timestampMs: Long = System.currentTimeMillis()) =
+        withContext(Dispatchers.IO) {
+            trackDao.recordPlay(trackId, timestampMs)
+            recalculateAndCacheAffinity(trackId)
+        }
 
     suspend fun recordTrackCompletion(trackId: String) = withContext(Dispatchers.IO) {
         val entity = trackDao.getTrackById(trackId)
@@ -358,9 +483,7 @@ class LibraryRepository(
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: String) =
         withContext(Dispatchers.IO) {
-            playlistDao.removeTrackFromPlaylist(playlistId, trackId)
-            val remaining = playlistDao.getPlaylistTrackIdsOrdered(playlistId)
-            playlistDao.replacePlaylistTracks(playlistId, remaining)
+            playlistDao.removeTrackAndCompact(playlistId, trackId)
         }
 
     // --- Queue Persistence ---
@@ -376,7 +499,7 @@ class LibraryRepository(
     // --- Library Grouping & Sorting Helpers ---
 
     companion object {
-        private const val MAX_RECENT_SIGNALS = 64
+        private const val HISTORY_PROFILE_CACHE_TTL_MS = 60_000L
 
         fun sortTracks(tracks: List<Track>, order: LibrarySortOrder): List<Track> = when (order) {
             LibrarySortOrder.TITLE_ASC -> tracks.sortedBy { it.title.lowercase() }

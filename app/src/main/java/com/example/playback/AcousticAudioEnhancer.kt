@@ -7,6 +7,7 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.os.Build
 import androidx.annotation.Keep
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -68,6 +69,7 @@ class FloatOutputRenderersFactory(
  * on service destruction.
  */
 @Keep
+@OptIn(UnstableApi::class)
 class AudioEffectSessionBroadcaster(
     private val context: Context
 ) {
@@ -235,6 +237,7 @@ internal object PlatformAcousticEffectBackend : AcousticEffectBackend {
  * automatic re-attachment on audio session changes while enabled, and full exception isolation.
  */
 @Keep
+@OptIn(UnstableApi::class)
 class AcousticEnhanceEngine internal constructor(
     private val backend: AcousticEffectBackend = PlatformAcousticEffectBackend
 ) {

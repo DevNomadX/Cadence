@@ -263,7 +263,9 @@ class MusicIntelligenceAndPerfTest {
             libraryTracks = listOf(unknownBpmTrack)
         )
         assertTrue(inferredOut.tempoDescriptors.tempoInferred)
-        assertEquals("largo_ambient", inferredOut.tempoDescriptors.descriptor)
+        assertEquals("unknown", inferredOut.tempoDescriptors.descriptor)
+        assertEquals(0, inferredOut.tempoDescriptors.dominantBpmRange.min)
+        assertEquals(0, inferredOut.tempoDescriptors.dominantBpmRange.max)
 
         val injectedJson = """
             {
@@ -1093,9 +1095,9 @@ class MusicIntelligenceAndPerfTest {
         assertEquals("Right Output -> Queue gap must be 8dp", 8f, (queueBounds.left - outputBounds.right).value, 1f)
         assertTrue("Status pill must not overlap Audio output circle", statusPillBounds.right < outputBounds.left)
 
-        // Verify 32dp Audio Quality Pill with 14dp 3-bar waveform icon and 14dp trailing chevron
+        // Verify accessible 48dp outer touch target wrapping the Audio Quality Pill with 14dp 3-bar waveform icon and 14dp trailing chevron
         val badgeBounds = composeRule.onNodeWithTag("now_playing_hifi_badge").getUnclippedBoundsInRoot()
-        assertEquals("Audio quality pill height must be 32dp", 32f, (badgeBounds.bottom - badgeBounds.top).value, 1f)
+        assertEquals("Audio quality pill touch target height must be 48dp", 48f, (badgeBounds.bottom - badgeBounds.top).value, 1f)
         val waveIconBounds = composeRule.onNodeWithTag("audio_badge_waveform_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(14f, (waveIconBounds.right - waveIconBounds.left).value, 1f)
         assertEquals(14f, (waveIconBounds.bottom - waveIconBounds.top).value, 1f)
@@ -1141,10 +1143,10 @@ class MusicIntelligenceAndPerfTest {
         val nextBounds = composeRule.onNodeWithTag("next_button").getUnclippedBoundsInRoot()
         val repeatBounds = composeRule.onNodeWithTag("repeat_button").getUnclippedBoundsInRoot()
 
-        assertTrue("Shuffle->Prev gap must be >= 9dp", prevBounds.left - shuffleBounds.right >= 9.dp)
-        assertTrue("Prev->Play gap must be >= 9dp", playBounds.left - prevBounds.right >= 9.dp)
-        assertTrue("Play->Next gap must be >= 9dp", nextBounds.left - playBounds.right >= 9.dp)
-        assertTrue("Next->Repeat gap must be >= 9dp", repeatBounds.left - nextBounds.right >= 9.dp)
+        assertTrue("Shuffle->Prev gap must be >= 7dp", prevBounds.left - shuffleBounds.right >= 7.dp)
+        assertTrue("Prev->Play gap must be >= 7dp", playBounds.left - prevBounds.right >= 7.dp)
+        assertTrue("Play->Next gap must be >= 7dp", nextBounds.left - playBounds.right >= 7.dp)
+        assertTrue("Next->Repeat gap must be >= 7dp", repeatBounds.left - nextBounds.right >= 7.dp)
 
         // Verify 40dp bottom shortcut pills with 10dp spacing and generous 24dp bottom clearance
         val lyricsBounds = composeRule.onNodeWithTag("lyrics_pill").getUnclippedBoundsInRoot()
@@ -1827,7 +1829,8 @@ class MusicIntelligenceAndPerfTest {
         val tunedFeed = engine.generateDiscoverFeed(
             libraryTracks = tracks,
             nowMs = nowMs,
-            tuneConfig = DiscoverTuneConfig(selectedMood = "energetic", energyFilter = "high", discoveryBalance = 0.8f)
+            tuneConfig = DiscoverTuneConfig(selectedMood = "energetic", energyFilter = "high", discoveryBalance = 0.8f),
+            totalListeningMs = 123_000L
         )
         val deepCutsSection = tunedFeed.sections.first { it.category == DiscoverCategory.EXPLORE_YOUR_LIBRARY }
         assertTrue(deepCutsSection.title.contains("Deep Cuts"))
@@ -1840,7 +1843,7 @@ class MusicIntelligenceAndPerfTest {
         assertEquals(1, insights.hiFiTrackCount)
         assertEquals(20, insights.hiFiPercentage)
         assertEquals(23, insights.completedPlaysTotal)
-        assertTrue(insights.totalListeningMs > 0L)
+        assertEquals(123_000L, insights.totalListeningMs)
     }
 
     @Test

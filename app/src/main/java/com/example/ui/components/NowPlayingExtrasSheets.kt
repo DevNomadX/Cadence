@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Settings
@@ -38,6 +37,7 @@ import com.example.playback.AudioOutputDevice
 import com.example.playback.AudioOutputRouteType
 import com.example.playback.AudioOutputState
 import com.example.ui.icons.CadenceIcons
+import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.opaqueOver
 
 val PLAYBACK_SPEED_OPTIONS: List<Float> = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -113,12 +113,12 @@ fun AudioOutputSheetContent(
             outputState.devices.forEachIndexed { index, device ->
                 val isBluetooth = device.routeType == AudioOutputRouteType.BLUETOOTH
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = CadenceShapes.cardCompact,
                     color = if (device.isActive) activeBg else cardBg,
                     border = if (device.isActive) null else BorderStroke(1.dp, borderColor),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(CadenceShapes.cardCompact)
                         .clickable { onOpenSoundSettings(isBluetooth) }
                         .testTag("audio_output_device_${index}_${device.routeType.name.lowercase()}")
                 ) {

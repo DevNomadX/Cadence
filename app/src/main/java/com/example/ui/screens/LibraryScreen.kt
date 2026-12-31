@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +32,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
@@ -44,6 +45,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -55,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -106,12 +110,15 @@ import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.cadenceAnimateItem
+import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.components.rememberListItemAnimationsEnabled
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.LibraryDrillDown
 import com.example.ui.player.LibraryUiState
+import com.example.ui.theme.CadenceBorders
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceSpacing
+import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.ExpressiveArtworkShape
 import com.example.ui.theme.MonoFontFamily
@@ -131,7 +138,7 @@ private val GroupRowShape = CadenceShapes.card
 private val EmptyCardShape = CadenceShapes.cardLarge
 private val ScanBannerShape = CadenceShapes.cardCompact
 private val ModalSheetShape = CadenceShapes.sheetTop
-private val CompactHiFiShape = RoundedCornerShape(5.dp)
+private val CompactHiFiShape = CadenceShapes.micro
 
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
@@ -164,6 +171,8 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit = {},
     onImportM3u: (() -> Unit)? = null,
     onExportPlaylistM3u: ((PlaylistSummary) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onLessLikeThis: ((Track) -> Unit)? = null,
     scanStateFlow: StateFlow<ScanState> = IdleScanStateFlow,
     searchFocusNonce: Int = 0,
     isActiveTab: Boolean = true,
@@ -284,10 +293,10 @@ fun LibraryScreen(
         colorScheme.surfaceContainerLow.opaqueOver(bg, 0.94f)
     }
     val activeRowBorder = remember(colorScheme.primary) {
-        BorderStroke(0.6.dp, colorScheme.primary.copy(alpha = 0.28f))
+        BorderStroke(CadenceBorders.width, colorScheme.primary.copy(alpha = 0.28f))
     }
     val idleRowBorder = remember(colorScheme.outlineVariant) {
-        BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.22f))
+        BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.22f))
     }
     val idleHiFiBadgeColor = remember(colorScheme.tertiaryContainer, idleRowColor) {
         colorScheme.tertiaryContainer.opaqueOver(idleRowColor, 0.94f)
@@ -479,9 +488,13 @@ fun LibraryScreen(
                         is LibraryDrillDown.Playlist -> drill.playlistName
                     }
                     val drillTracks = uiState.drillDownTracks
+                    val drillCountLabel = stringResource(
+                        if (drillTracks.size == 1) R.string.library_tracks_count_singular else R.string.library_tracks_count_plural,
+                        drillTracks.size
+                    )
                     DrillDownPinnedHeader(
                         title = drillTitle,
-                        subtitle = "${drillTracks.size} track${if (drillTracks.size == 1) "" else "s"} • ${formatDuration(drillTracks.sumOf { it.durationMs })}",
+                        subtitle = "$drillCountLabel • ${formatDuration(drillTracks.sumOf { it.durationMs })}",
                         onBack = onCloseDrillDown,
                         onRename = if (drill is LibraryDrillDown.Playlist) {
                             { playlistToRename = PlaylistSummary(drill.playlistId, drill.playlistName, drillTracks.size) }
@@ -505,7 +518,7 @@ fun LibraryScreen(
 
                         IsolatedScanProgressBanner(
                             scanStateFlow = scanStateFlow,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier.padding(horizontal = CadenceSpacing.screenHorizontal)
                         )
 
                         LibraryPersistentSearchBar(
@@ -546,11 +559,20 @@ fun LibraryScreen(
                                 filteredFolders.size
                             )
                         LibraryCategory.RECENT -> stringResource(R.string.library_recently_played_title) to
-                            "${filteredDisplayedTracks.size} song${if (filteredDisplayedTracks.size == 1) "" else "s"}"
+                            stringResource(
+                                if (filteredDisplayedTracks.size == 1) R.string.library_songs_count_singular else R.string.library_songs_count_plural,
+                                filteredDisplayedTracks.size
+                            )
                         LibraryCategory.MOST_PLAYED -> stringResource(R.string.library_tab_most_played) to
-                            "${filteredDisplayedTracks.size} song${if (filteredDisplayedTracks.size == 1) "" else "s"}"
+                            stringResource(
+                                if (filteredDisplayedTracks.size == 1) R.string.library_songs_count_singular else R.string.library_songs_count_plural,
+                                filteredDisplayedTracks.size
+                            )
                         LibraryCategory.GENRES -> stringResource(R.string.library_tab_genres) to
-                            "${filteredGenres.size} genre${if (filteredGenres.size == 1) "" else "s"}"
+                            stringResource(
+                                if (filteredGenres.size == 1) R.string.library_genres_count_singular else R.string.library_genres_count_plural,
+                                filteredGenres.size
+                            )
                         LibraryCategory.LANGUAGES -> stringResource(R.string.library_tab_languages) to
                             stringResource(
                                 if (filteredLanguages.size == 1) R.string.library_bento_languages_singular else R.string.library_bento_languages_plural,
@@ -622,7 +644,7 @@ fun LibraryScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = CadenceSpacing.screenHorizontal),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Button(
@@ -630,7 +652,7 @@ fun LibraryScreen(
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -641,7 +663,7 @@ fun LibraryScreen(
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(46.dp)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Icon(CadenceIcons.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -689,7 +711,7 @@ fun LibraryScreen(
                             item(key = "drill_empty", contentType = "empty_card") {
                                 LibraryEmptyCard(
                                     title = null,
-                                    message = "No tracks in this collection yet.",
+                                    message = stringResource(R.string.library_empty_collection),
                                     showScanCta = false,
                                     onScanFolderClick = {},
                                     onImportClick = {}
@@ -832,7 +854,7 @@ fun LibraryScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
+                                            .padding(horizontal = CadenceSpacing.screenHorizontal),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Button(
@@ -840,7 +862,7 @@ fun LibraryScreen(
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(44.dp)
+                                                .heightIn(min = 48.dp)
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -851,7 +873,7 @@ fun LibraryScreen(
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(44.dp)
+                                                .heightIn(min = 48.dp)
                                         ) {
                                             Icon(CadenceIcons.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -923,12 +945,12 @@ fun LibraryScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = CadenceSpacing.screenHorizontal),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     FilledTonalButton(
                                         onClick = onOpenCreatePlaylist,
-                                        shape = RoundedCornerShape(22.dp),
+                                        shape = CadenceShapes.card,
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(50.dp)
@@ -946,7 +968,7 @@ fun LibraryScreen(
                                     if (onImportM3u != null) {
                                         FilledTonalButton(
                                             onClick = onImportM3u,
-                                            shape = RoundedCornerShape(22.dp),
+                                            shape = CadenceShapes.card,
                                             modifier = Modifier
                                                 .height(50.dp)
                                                 .testTag("import_m3u_button")
@@ -1087,7 +1109,7 @@ fun LibraryScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = CadenceSpacing.screenHorizontal),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     FilledTonalButton(
@@ -1095,7 +1117,7 @@ fun LibraryScreen(
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("folders_add_folder_button")
                                     ) {
                                         Icon(CadenceIcons.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1110,7 +1132,7 @@ fun LibraryScreen(
                                         onClick = onOpenImportSheet,
                                         shape = CircleShape,
                                         modifier = Modifier
-                                            .height(44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("import_audio_button")
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1173,7 +1195,7 @@ fun LibraryScreen(
                                         message = if (isSearchActive) {
                                             stringResource(R.string.library_empty_search_query, trimmedQuery)
                                         } else {
-                                            "Genres appear automatically when tracks include genre metadata."
+                                            stringResource(R.string.library_empty_genres)
                                         },
                                         showScanCta = false,
                                         isSearchEmpty = isSearchActive,
@@ -1304,6 +1326,18 @@ fun LibraryScreen(
                     activeTrackForMenu = null
                     trackForDetails = track
                 },
+                onStartRadio = onStartRadio?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                },
+                onLessLikeThis = onLessLikeThis?.let { callback ->
+                    {
+                        activeTrackForMenu = null
+                        callback(track)
+                    }
+                },
                 onRemoveFromPlaylist = activePlaylistId?.let { plId ->
                     {
                         activeTrackForMenu = null
@@ -1342,7 +1376,7 @@ fun LibraryScreen(
     if (showCreatePlaylistDialog) {
         PlaylistNameDialog(
             title = stringResource(R.string.action_create_playlist),
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.action_create),
             onDismiss = {
                 showCreatePlaylistDialog = false
                 pendingTrackForNewPlaylist = null
@@ -1359,7 +1393,7 @@ fun LibraryScreen(
         PlaylistNameDialog(
             title = stringResource(R.string.action_rename_playlist),
             initialName = pl.name,
-            confirmLabel = "Rename",
+            confirmLabel = stringResource(R.string.action_rename),
             onDismiss = { playlistToRename = null },
             onConfirm = { newName ->
                 onRenamePlaylist(pl.id, newName)
@@ -1429,28 +1463,21 @@ private fun DrillDownPinnedHeader(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+            .padding(start = CadenceSpacing.screenHorizontal, end = CadenceSpacing.sm, top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
+        CadenceCircleActionButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.action_back),
             onClick = onBack,
-            shape = CircleShape,
-            color = buttonSurface,
+            containerColor = buttonSurface,
             contentColor = colorScheme.onSurface,
-            border = BorderStroke(0.5.dp, colorScheme.outlineVariant.copy(alpha = 0.28f)),
-            modifier = Modifier
-                .size(44.dp)
-                .testTag("drill_back_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+            border = BorderStroke(CadenceBorders.hairline, colorScheme.outlineVariant.copy(alpha = 0.28f)),
+            visualSize = 44.dp,
+            iconSize = 20.dp,
+            testTag = "drill_back_button"
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1541,7 +1568,7 @@ private fun IsolatedScanProgressBanner(
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Text(
-                    text = scan.statusLabel.ifBlank { "Scanning library…" },
+                    text = scan.statusLabel.ifBlank { stringResource(R.string.library_scanning_fallback) },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -1577,10 +1604,13 @@ private fun LibraryTrackRow(
     val favAction = remember(track.id, onToggleFavorite) { { onToggleFavorite(track.id) } }
     val moreAction = remember(track, onMoreClick) { { onMoreClick(track) } }
 
+    val selectedRowColor = remember(colorScheme.primaryContainer, colorScheme.background) {
+        colorScheme.primaryContainer.opaqueOver(colorScheme.background, 0.78f)
+    }
     Surface(
         shape = TrackRowShape,
         color = when {
-            isSelected -> colorScheme.primaryContainer.copy(alpha = 0.72f)
+            isSelected -> selectedRowColor
             isCurrent -> activeColor
             else -> idleColor
         },
@@ -1591,7 +1621,7 @@ private fun LibraryTrackRow(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .clip(TrackRowShape)
             .combinedClickable(
                 role = Role.Button,
@@ -1603,7 +1633,7 @@ private fun LibraryTrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 6.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(modifier = Modifier.size(48.dp)) {
@@ -1625,7 +1655,7 @@ private fun LibraryTrackRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -1644,11 +1674,8 @@ private fun LibraryTrackRow(
                         )
                     }
                     Text(
-                        text = track.title.ifBlank { "Untitled Track" },
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        text = track.title.ifBlank { stringResource(R.string.track_untitled) },
+                        style = MaterialTheme.typography.titleSmall,
                         color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1661,10 +1688,10 @@ private fun LibraryTrackRow(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = track.artist.ifBlank { "Unknown Artist" },
+                        text = track.artist.ifBlank { stringResource(R.string.track_unknown_artist) },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isCurrent) {
                             colorScheme.onPrimaryContainer
@@ -1679,9 +1706,8 @@ private fun LibraryTrackRow(
                     )
                     Text(
                         text = "• ${formatDuration(track.durationMs)}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = MonoFontFamily,
-                            fontSize = 10.5.sp
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = MonoFontFamily
                         ),
                         color = if (isCurrent) {
                             colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
@@ -1696,7 +1722,7 @@ private fun LibraryTrackRow(
                         Box(
                             modifier = Modifier
                                 .background(color = hiFiBadgeColor, shape = CompactHiFiShape)
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
                                 .semantics(mergeDescendants = true) {
                                     contentDescription = hifiCd
                                 }
@@ -1706,9 +1732,8 @@ private fun LibraryTrackRow(
                             Text(
                                 text = hiFiLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
                                     fontWeight = FontWeight.Bold,
+                                    lineHeight = 12.sp,
                                     letterSpacing = 0.3.sp
                                 ),
                                 color = hiFiBadgeTextColor,
@@ -1780,7 +1805,7 @@ private fun GroupCollectionRow(
         border = border,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
     ) {
         Row(
             modifier = Modifier
@@ -1828,8 +1853,12 @@ private fun GroupCollectionRow(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
+                val groupTracksLabel = stringResource(
+                    if (group.trackCount == 1) R.string.library_tracks_count_singular else R.string.library_tracks_count_plural,
+                    group.trackCount
+                )
                 Text(
-                    text = "${group.subtitle} • ${group.trackCount} track${if (group.trackCount == 1) "" else "s"}",
+                    text = "${group.subtitle} • $groupTracksLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1868,7 +1897,7 @@ private fun LanguageCollectionRow(
         border = border,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .testTag("language_card_${item.language}")
     ) {
         Row(
@@ -1905,7 +1934,7 @@ private fun LanguageCollectionRow(
                                     isPlaying = false,
                                     animateScale = false,
                                     decodeSizePx = 128,
-                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    shapeOverride = RectangleShape,
                                     showHairlineBorder = false,
                                     modifier = Modifier
                                         .weight(1f)
@@ -1917,7 +1946,7 @@ private fun LanguageCollectionRow(
                                     isPlaying = false,
                                     animateScale = false,
                                     decodeSizePx = 128,
-                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    shapeOverride = RectangleShape,
                                     showHairlineBorder = false,
                                     modifier = Modifier
                                         .weight(1f)
@@ -1936,7 +1965,7 @@ private fun LanguageCollectionRow(
                                     isPlaying = false,
                                     animateScale = false,
                                     decodeSizePx = 128,
-                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    shapeOverride = RectangleShape,
                                     showHairlineBorder = false,
                                     modifier = Modifier
                                         .weight(1f)
@@ -1948,7 +1977,7 @@ private fun LanguageCollectionRow(
                                     isPlaying = false,
                                     animateScale = false,
                                     decodeSizePx = 128,
-                                    shapeOverride = RoundedCornerShape(0.dp),
+                                    shapeOverride = RectangleShape,
                                     showHairlineBorder = false,
                                     modifier = Modifier
                                         .weight(1f)
@@ -2001,7 +2030,10 @@ private fun LanguageCollectionRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.trackCount} track${if (item.trackCount == 1) "" else "s"}",
+                    text = stringResource(
+                        if (item.trackCount == 1) R.string.library_tracks_count_singular else R.string.library_tracks_count_plural,
+                        item.trackCount
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2041,6 +2073,7 @@ private fun PlaylistRowCard(
     val renameClick = remember(playlist, onRenameClick) { { onRenameClick(playlist) } }
     val deleteClick = remember(playlist.id, onDeletePlaylist) { { onDeletePlaylist(playlist.id) } }
     val exportClick: () -> Unit = remember(playlist, onExportM3u) { { onExportM3u?.invoke(playlist) } }
+    var showOverflow by remember { mutableStateOf(false) }
 
     Surface(
         onClick = openClick,
@@ -2049,7 +2082,7 @@ private fun PlaylistRowCard(
         border = border,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .testTag("playlist_card_${playlist.id}")
     ) {
         Row(
@@ -2100,7 +2133,10 @@ private fun PlaylistRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${playlist.trackCount} track${if (playlist.trackCount == 1) "" else "s"}",
+                    text = stringResource(
+                        if (playlist.trackCount == 1) R.string.library_tracks_count_singular else R.string.library_tracks_count_plural,
+                        playlist.trackCount
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2117,36 +2153,70 @@ private fun PlaylistRowCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = renameClick, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = stringResource(R.string.action_rename_playlist),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                if (onExportM3u != null) {
+                Box {
                     IconButton(
-                        onClick = exportClick,
+                        onClick = { showOverflow = true },
                         modifier = Modifier
                             .size(48.dp)
-                            .testTag("export_m3u_button_${playlist.id}")
+                            .testTag("playlist_more_${playlist.id}")
                     ) {
                         Icon(
-                            imageVector = CadenceIcons.PlaylistPlay,
-                            contentDescription = stringResource(R.string.m3u_export_cd),
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.action_more_options),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                }
-                IconButton(onClick = deleteClick, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        imageVector = CadenceIcons.DeleteOutline,
-                        contentDescription = stringResource(R.string.action_delete_playlist),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    DropdownMenu(
+                        expanded = showOverflow,
+                        onDismissRequest = { showOverflow = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_rename_playlist)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showOverflow = false
+                                renameClick()
+                            }
+                        )
+                        if (onExportM3u != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.action_export_m3u)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = CadenceIcons.PlaylistPlay,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showOverflow = false
+                                    exportClick()
+                                },
+                                modifier = Modifier.testTag("export_m3u_button_${playlist.id}")
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete_playlist)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = CadenceIcons.DeleteOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                showOverflow = false
+                                deleteClick()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -2167,7 +2237,7 @@ private fun LibraryMoodFilterRow(
     val filters = remember { LibraryMoodFilter.entries }
 
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp),
+        contentPadding = PaddingValues(horizontal = CadenceSpacing.screenHorizontal),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -2231,7 +2301,8 @@ private fun LibraryMoodFilterRow(
                 ),
                 border = null,
                 modifier = Modifier
-                    .height(38.dp)
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 40.dp)
                     .testTag("library_mood_pill_${filter.id}")
             )
         }
@@ -2254,7 +2325,7 @@ private fun LibraryEmptyCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = CadenceSpacing.screenHorizontal)
             .padding(top = 8.dp)
             .testTag("library_empty_card")
     ) {
@@ -2329,7 +2400,7 @@ private fun LibraryEmptyCard(
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("empty_library_import_button")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))

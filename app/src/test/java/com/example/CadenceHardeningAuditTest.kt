@@ -162,8 +162,14 @@ class CadenceHardeningAuditTest {
         assertEquals(1, singleInsights.hiFiTrackCount)
         assertEquals(100, singleInsights.hiFiPercentage)
         assertEquals(1, singleInsights.completedPlaysTotal)
-        assertEquals(240_000L, singleInsights.totalListeningMs)
+        assertEquals(0L, singleInsights.totalListeningMs)
         assertEquals("Nora Vale", singleInsights.topArtist)
+
+        val measuredInsights = RecommendationCore.computeListeningInsights(
+            tracks = listOf(singleFlac),
+            totalListeningMs = 95_000L
+        )
+        assertEquals(95_000L, measuredInsights.totalListeningMs)
     }
 
     @Test
@@ -229,8 +235,8 @@ class CadenceHardeningAuditTest {
     @Test
     fun releaseMetadataAndOfflineManifest_enforceValidReleaseVersionAndZeroInternetPermission() {
         assertTrue(
-            "Expected BuildConfig.VERSION_CODE >= 2, was ${BuildConfig.VERSION_CODE}",
-            BuildConfig.VERSION_CODE >= 2
+            "Expected BuildConfig.VERSION_CODE >= 3, was ${BuildConfig.VERSION_CODE}",
+            BuildConfig.VERSION_CODE >= 3
         )
         assertTrue(
             "Expected non-blank semver BuildConfig.VERSION_NAME, was '${BuildConfig.VERSION_NAME}'",

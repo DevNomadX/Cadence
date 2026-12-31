@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +34,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.intelligence.MoodSmartPlaylist
 import com.example.data.intelligence.SmartMoodTag
 import com.example.ui.components.ExpressiveArtworkFrame
@@ -176,7 +178,34 @@ internal fun MoodCollectionCard(
         colorScheme.surface.opaqueOver(display.topColor, 0.28f)
     }
     val leadTrack = playlist.tracks.firstOrNull()
-    val countLabel = if (playlist.tracks.size == 1) "1 song" else "${playlist.tracks.size} songs"
+    val countLabel = if (playlist.tracks.size == 1) {
+        stringResource(R.string.home_count_songs_singular, playlist.tracks.size)
+    } else {
+        stringResource(R.string.home_count_songs_plural, playlist.tracks.size)
+    }
+    val hasCustomTitle = playlist.title.isNotBlank() && playlist.title != playlist.mood.label
+    val localizedTitle = if (hasCustomTitle) {
+        playlist.title
+    } else {
+        when (playlist.mood) {
+            SmartMoodTag.LATE_NIGHT -> stringResource(R.string.mood_title_late_night)
+            SmartMoodTag.ACOUSTIC -> stringResource(R.string.mood_title_acoustic)
+            SmartMoodTag.SOULFUL -> stringResource(R.string.mood_title_soulful)
+            SmartMoodTag.UPBEAT -> stringResource(R.string.mood_title_upbeat)
+            SmartMoodTag.LOSSLESS_HIFI -> stringResource(R.string.mood_title_lossless)
+        }
+    }
+    val localizedSubtitle = if (hasCustomTitle && playlist.subtitle.isNotBlank()) {
+        playlist.subtitle
+    } else {
+        when (playlist.mood) {
+            SmartMoodTag.LATE_NIGHT -> stringResource(R.string.mood_sub_late_night)
+            SmartMoodTag.ACOUSTIC -> stringResource(R.string.mood_sub_acoustic)
+            SmartMoodTag.SOULFUL -> stringResource(R.string.mood_sub_soulful)
+            SmartMoodTag.UPBEAT -> stringResource(R.string.mood_sub_upbeat)
+            SmartMoodTag.LOSSLESS_HIFI -> stringResource(R.string.mood_sub_lossless)
+        }
+    }
 
     Surface(
         shape = CadenceShapes.card,
@@ -189,7 +218,7 @@ internal fun MoodCollectionCard(
                 scaleY = scale
             }
             .width(232.dp)
-            .height(144.dp)
+            .heightIn(min = 144.dp)
             .clip(CadenceShapes.card)
             .clickable(
                 interactionSource = interaction,
@@ -257,11 +286,9 @@ internal fun MoodCollectionCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = display.title,
+                    text = localizedTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DisplayFontFamily,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp
                     ),
@@ -271,8 +298,8 @@ internal fun MoodCollectionCard(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = display.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    text = localizedSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
                     color = display.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

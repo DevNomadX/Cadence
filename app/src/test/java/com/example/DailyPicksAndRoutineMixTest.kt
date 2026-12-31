@@ -307,11 +307,12 @@ class DailyPicksAndRoutineMixTest {
         val titleBounds = composeRule.onNodeWithTag("home_hero_title", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        composeRule.onNodeWithText("HI-FI", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue("HI-FI badge must sit above song title", hifiBounds.bottom.value <= titleBounds.top.value + 1f)
+        composeRule.onNodeWithText("LOSSLESS", useUnmergedTree = true).assertIsDisplayed()
+        assertTrue("LOSSLESS badge must sit above song title", hifiBounds.bottom.value <= titleBounds.top.value + 1f)
 
         // 2. Daily Picks placed directly after Hero card and before Your Library
         val heroBounds = composeRule.onNodeWithTag("home_continue_card").getUnclippedBoundsInRoot()
+        composeRule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_daily_picks_subtitle"))
         composeRule.onNodeWithTag("home_daily_picks_header").assertIsDisplayed().assertTextContains("Daily Picks")
         composeRule.onNodeWithTag("home_daily_picks_subtitle").assertIsDisplayed().assertTextContains("Updated daily for your taste")
         val dailyHeaderBounds = composeRule.onNodeWithTag("home_daily_picks_header").getUnclippedBoundsInRoot()
@@ -325,8 +326,8 @@ class DailyPicksAndRoutineMixTest {
         val firstPick = dailyPicks.first()
         val pickArtBounds = composeRule.onNodeWithTag("home_daily_pick_art_${firstPick.id}", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()
-        assertEquals("Daily Pick artwork must be 136.dp wide", 136f, pickArtBounds.width.value, 1.5f)
-        assertEquals("Daily Pick artwork must be 136.dp tall", 136f, pickArtBounds.height.value, 1.5f)
+        assertEquals("Daily Pick artwork must be 140.dp wide", 140f, pickArtBounds.width.value, 1.5f)
+        assertEquals("Daily Pick artwork must be 140.dp tall", 140f, pickArtBounds.height.value, 1.5f)
 
         composeRule.onNodeWithTag("home_daily_pick_tile_${firstPick.id}").performClick()
         assertEquals(firstPick.id, selectedPickId)
