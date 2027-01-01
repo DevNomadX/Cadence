@@ -74,7 +74,8 @@ class PlaybackController(
     private var progressJob: Job? = null
     @Volatile
     private var highFrequencyPolling: Boolean = false
-    private var pendingAction: (suspend () -> Unit)? = null
+    private val pendingActions = ArrayDeque<suspend () -> Unit>()
+    private val pendingActionsLock = Any()
     private var consecutiveErrorCount: Int = 0
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -196,10 +197,17 @@ class PlaybackController(
                     if (mc.isPlaying) {
                         startProgressPolling()
                     }
-                    val pending = pendingAction
-                    pendingAction = null
-                    if (pending != null) {
-                        scope.launch { pending() }
+                    val queued = synchronized(pendingActionsLock) {
+                        val copy = pendingActions.toList()
+                        pendingActions.clear()
+                        copy
+                    }
+                    if (queued.isNotEmpty()) {
+                        scope.launch {
+                            for (action in queued) {
+                                action()
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     // Reset future so subsequent user actions can reconnect cleanly.
@@ -234,7 +242,7 @@ class PlaybackController(
             val mc = withContext(Dispatchers.Main.immediate) {
                 val current = controller
                 if (current == null) {
-                    pendingAction = { setQueue(tracks, startIndex, startPositionMs, autoPlay) }
+                    enqueuePendingAction { setQueue(tracks, startIndex, startPositionMs, autoPlay) }
                     connect()
                 }
                 current
@@ -243,13 +251,14 @@ class PlaybackController(
             _playbackState.value = _playbackState.value.copy(isPreparing = true, errorMessage = null)
 
             // Map all items concurrently off the main thread so multi-core devices synthesize/prepare quickly
-            val mapped = withContext(Dispatchers.Default) {
+            val mappedResults = withContext(Dispatchers.Default) {
                 coroutineScope {
                     tracks.map { track ->
                         async { mapper.toMediaItem(track) }
-                    }.awaitAll().filterNotNull()
+                    }.awaitAll()
                 }
             }
+            val mapped = mappedResults.filterNotNull()
             if (generation != queueGeneration.get()) return@withLock
             if (mapped.isEmpty()) {
                 _playbackState.value = _playbackState.value.copy(isPreparing = false)
@@ -257,9 +266,7 @@ class PlaybackController(
                 return@withLock
             }
 
-            val targetId = tracks.getOrNull(startIndex)?.id
-            val safeIndex = targetId?.let { id -> mapped.indexOfFirst { it.mediaId == id }.takeIf { it >= 0 } }
-                ?: startIndex.coerceIn(0, mapped.lastIndex)
+            val safeIndex = resolveSafeQueueStartIndex(mappedResults, startIndex)
 
             withContext(Dispatchers.Main) {
                 if (generation != queueGeneration.get()) return@withContext
@@ -514,11 +521,50 @@ class PlaybackController(
         }
     }
 
+    internal fun enqueuePendingActionForTesting(action: suspend () -> Unit) {
+        enqueuePendingAction(action)
+    }
+
+    internal fun drainPendingActionsForTesting(): List<suspend () -> Unit> =
+        synchronized(pendingActionsLock) {
+            val copy = pendingActions.toList()
+            pendingActions.clear()
+            copy
+        }
+
+    private fun enqueuePendingAction(action: suspend () -> Unit) {
+        synchronized(pendingActionsLock) {
+            while (pendingActions.size >= MAX_PENDING_ACTIONS) {
+                pendingActions.removeFirst()
+            }
+            pendingActions.addLast(action)
+        }
+    }
+
     companion object {
+        internal const val MAX_PENDING_ACTIONS = 16
         internal const val COMPLETION_THRESHOLD_RATIO = SignalProcessor.COMPLETION_RATIO_THRESHOLD
         internal const val EARLY_SKIP_MAX_RATIO = SignalProcessor.EARLY_SKIP_RATIO_THRESHOLD
         internal const val EARLY_SKIP_MIN_MS = SignalProcessor.MIN_ACTIVE_PLAY_MS
         internal const val EARLY_SKIP_MAX_CAP_MS = SignalProcessor.EARLY_SKIP_MAX_CAP_MS
+
+        /**
+         * Resolves the exact mapped queue index corresponding to [startIndex] in the source list,
+         * preserving duplicate track occurrences even when earlier items fail to map.
+         */
+        internal fun <T> resolveSafeQueueStartIndex(mappedResults: List<T?>, startIndex: Int): Int {
+            val mappedCount = mappedResults.count { it != null }
+            if (mappedCount <= 0) return 0
+            val clampedSource = startIndex.coerceIn(0, mappedResults.lastIndex)
+            var mappedIndex = 0
+            for (i in mappedResults.indices) {
+                if (mappedResults[i] != null) {
+                    if (i == clampedSource) return mappedIndex
+                    mappedIndex++
+                }
+            }
+            return mappedIndex.coerceIn(0, mappedCount - 1)
+        }
     }
 
     private fun stopProgressPolling() {

@@ -1,12 +1,12 @@
 # Cadence — Architectural & Codebase Breakdown
 
-> **Analysis Basis:** Grounded strictly in the `app/src/main` Kotlin/Compose codebase (79 source files), `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `proguard-rules.pro`, `app/schemas/`, and `res/values/strings.xml`. Partially wired scaffolding and code-level ambiguities are tagged `[Partial]` or `[Inferred]`.
+> **Analysis Basis:** Grounded strictly in the `app/src/main` Kotlin/Compose codebase (80 source files), `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`, `proguard-rules.pro`, `app/schemas/`, and `res/values/strings.xml`. Partially wired scaffolding and code-level ambiguities are tagged `[Partial]` or `[Inferred]`.
 
 ---
 
 ## 1. Executive Summary & Tech Stack Overview
 
-**Cadence** (`com.aistudio.cadence.m3expk`, `v1.5.0` / `versionCode = 3`) is a strictly **offline-first, privacy-focused Android local music player** built with **Jetpack Compose** and **Media3/ExoPlayer**, styled around a **Material 3 Expressive** aesthetic (custom geometric artwork shapes, wavy scrubbers, dynamic/curated color palettes, and editorial typography).
+**Cadence** (`com.aistudio.cadence.m3expk`, `v1.5.1` target release; `app/build.gradle.kts` currently declares `versionCode = 3` / `versionName = "1.5.0"`) is a strictly **offline-first, privacy-focused Android local music player** built with **Jetpack Compose** and **Media3/ExoPlayer**, styled around a **Material 3 Expressive** aesthetic (custom geometric artwork shapes, wavy scrubbers, dynamic/curated color palettes, and editorial typography).
 
 Instead of relying on cloud backends, analytics, or bundled ML runtimes, Cadence removes the `INTERNET` permission at manifest-merge time and implements local discovery, routine mixes, audio-format inspection, word-synced ELRC lyrics parsing, and song language categorization in pure Kotlin. It also heavily targets **budget and low-RAM Android devices** via R8 shrinking in both build types, a custom icon object replacing `material-icons-extended`, Structure-of-Arrays (SoA) scoring math, alpha-free color pre-blending, and an automatic/manual Performance Mode.
 
@@ -20,7 +20,7 @@ Instead of relying on cloud backends, analytics, or bundled ML runtimes, Cadence
 
 | Layer | Technology / Version | Notes |
 | --- | --- | --- |
-| **Package / Namespace** | `com.aistudio.cadence.m3expk` / `com.example` | `versionCode = 3`, `versionName = "1.5.0"` |
+| **Package / Namespace** | `com.aistudio.cadence.m3expk` / `com.example` | `v1.5.1` target release (`build.gradle.kts` currently `versionCode = 3`, `versionName = "1.5.0"`) |
 | **SDK & JVM** | `minSdk 24`, `targetSdk 36`, `compileSdk 36` (`minorApiLevel = 1`), Java 11 | `enableOnBackInvokedCallback="true"`, `supportsRtl="true"` |
 | **Build Toolchain** | AGP `9.1.1`, Kotlin Compose `2.4.21`, KSP `2.3.5` | `secrets 2.0.1`, `google-services 4.5.0` (`MissingGoogleServicesStrategy.WARN`) |
 | **UI** | Jetpack Compose BOM `2024.09.00` (Material 3) | Uses `material-icons-core` only; **no** `material-icons-extended` |
@@ -81,16 +81,17 @@ Multi-level local catalog (`maxWidth = 720.dp`) with LIFO `BackHandler` stack (`
 - **Drill-Downs (`LibraryDrillDown`: `Album`, `Artist`, `Folder`, `Genre`, `Language`, `Playlist`):** `DrillDownPinnedHeader` (track count, total duration, Rename/Delete for `Playlist`), Play All / Shuffle All buttons, and track list.
 - **Modals:** `ImportSourcesSheetContent`, `TrackActionsSheetContent`, `AddToPlaylistSheetContent`, `PlaylistNameDialog` (create/rename), and `TrackDetailsDialog`.
 
-#### 4. Discover — `DiscoverScreen.kt` + `DiscoverEditorialSections.kt`
+#### 4. Discover — `DiscoverScreen.kt` + `DiscoverEditorialSections.kt` + `DiscoverRecapComponents.kt`
 Editorial offline recommendations screen (`maxWidth = 720.dp`):
 - **Header:** `Discover` title with `44.dp` Search and Settings circular buttons.
+- **Listening Recap (`DiscoverRecapHighlightCard`):** Prominent **Weekly** (*Last 7 days*) / **Monthly** (*Last 30 days*) recap card with segmented pill toggle computed from `play_events` via `MusicIntelligenceEngine.buildPeriodRecap(...)`. Tapping the card (or the Listening Insights sheet CTA) opens the unified `ListeningRecapPreviewSheet` with **Save Recap Image** (`1080×1350` PNG saved to `Pictures/Cadence`). *(Home stays playback-focused with no recap card.)*
 - **For This Moment (`DiscoverForThisMomentShelf`):** `312.dp` `RoutineMix` cards showing `ACTIVE NOW` pill vs time-window label, shaped icon badge, clickable track count `>` (inspects mix inside Tune Mix), `76.dp` artwork, and equal-width Play Mix / Tune Mix pills.
 - **Mood Playlists (`DiscoverMoodPlaylistsEditorialShelf`):** `132×132.dp` expressive tonal square tiles + `See All` pill opening the Smart Mix Tuner.
 - **Made for You (`DiscoverMadeForYouSection`):** Featured Daily Mix card (`104.dp` art, top-artist subtitle, Tune pill with active-filter badge + Reset `×` button, overflow menu for Play All / Save / Refresh).
 - **Smart Mix (`DiscoverSmartMixEditorialSection`):** `250.dp` wide compact mix cards (`56.dp` art, 3-tag mood/genre line computed via `deriveThreeMoodTags`, inline Play button) plus Tune & Play All header pills.
-- **Listening Insights (`DiscoverListeningInsightsSection`):** 2×2 Bento grid computed from local library/history (Top Mood/Genre, Top Artist/Completed Plays, Listening Time/Track Count, Hi-Fi Library % / ratio) with an expand chevron launching `ListeningInsightsDetailSheetContent`.
-- **Secondary Carousels (`DiscoverCarouselSection`):** `FORGOTTEN_FAVORITES`, `REDISCOVER`, `CONTINUE_THE_VIBE`, and `EXPLORE_YOUR_LIBRARY` (`152.dp` `DiscoverSongCard` items with monospace cue text, Play All, and Save Playlist).
-- **Smart Mix Tuner (`SmartPlaylistSheetContent`):** Mood filter, energy filter, discovery balance slider, seed-from-current toggle, regenerate, Play, and Save actions.
+- **Listening Insights (`DiscoverListeningInsightsSection`):** 2×2 Bento grid computed via `MusicIntelligenceEngine.buildListeningInsights(...)` (Top Mood/Genre, Top Artist/Completed Plays, Listening Time/Track Count, Hi-Fi Library % / ratio) with an expand chevron launching `ListeningInsightsDetailSheetContent`.
+- **Secondary Carousels (`DiscoverCarouselSection`):** `FORGOTTEN_FAVORITES`, `REDISCOVER`, `CONTINUE_THE_VIBE` (scored via shared `TrackSimilarityScorer` + same-session co-completions), and `EXPLORE_YOUR_LIBRARY` (`152.dp` `DiscoverSongCard` items with monospace cue text, Play All, and Save Playlist).
+- **Smart Mix Tuner (`SmartPlaylistSheetContent`):** Mood filter, energy filter, persisted `discoveryBalance` slider (only persisted on explicit change, never overwritten by preview or `resetDiscoverTuneConfig()`), seed-from-current toggle, regenerate, Play, and Save actions. `activeTuneSessionIdFlow` is cleared prior to generating a fresh session.
 
 #### 5. Now Playing — `NowPlayingScreen.kt`
 Adaptive 3-layout responsive playback overlay selected via `BoxWithConstraints`:
@@ -104,7 +105,7 @@ Swipe-down dismiss drag is restricted strictly to `NowPlayingDragHandle`, `NowPl
 - **`ScrubberSection`:** `WavyExpressiveSlider` paired with 1-second distinct `ElapsedTimeText` / `DurationTimeText` (`JetBrains Mono`, tabular numerals).
 - **`ExpressiveTransportCluster`:** Shuffle (`44.dp` circle), Previous (`58×64.dp` asymmetric D-shape), `MorphingPlayPauseButton` (`76.dp` circle ↔ `24.dp` squircle), Next (`58×64.dp` asymmetric D-shape), Repeat (`44.dp` circle).
 - **`UtilityPillStrip`:**
-  - **Lyrics:** Opens `LyricsSheetContent` (passing `isSheetExpanded` to gate initial snap vs smooth scroll, `onQueryLivePositionMs` for 40–50 ms polling, and `setLyricsSyncActive(true)` for 48 ms controller polling).
+  - **Lyrics:** Opens `LyricsSheetContent` backed by `LyricsBlurredArtworkBackdrop` (`BlurSurface.kt`)—hardware `RenderEffect` `Modifier.blur(32.dp)` artwork with a theme-aware readability scrim on Android 12+ (`RENDER_EFFECT_BLUR`), soft tinted wash fallback on Android 7–11 (`TINT_FALLBACK`), and zero overdraw when Blur Effects are OFF or Performance Mode is ON. Modal sheet container alpha uses `resolveSheetContainerColor` (`0.78f` on Android 12+ vs `0.90f` on Android 7–11 tint fallback). Passes `isSheetExpanded` to gate initial snap vs smooth scroll, `onQueryLivePositionMs` for 40–50 ms polling, and `setLyricsSyncActive(true)` for 48 ms controller polling.
   - **Timer:** Opens `SleepTimerSheetContent` (Off, End of Track, presets).
   - **Match Mood:** Switches the app theme palette to `currentTrack.suggestedPalette`.
 - **Additional Sheets & Dialogs:** Queue (reorder, remove, clear, save as playlist), Audio Output, Track Actions, Add to Playlist, `PlaylistNameDialog`, and `TrackDetailsDialog`.
@@ -112,10 +113,18 @@ Swipe-down dismiss drag is restricted strictly to `NowPlayingDragHandle`, `NowPl
 #### 6. Settings, Appearance & About — `SettingsScreen.kt` + `SettingsSubScreens.kt` + `AboutSubScreen.kt`
 Centered layout (`maxWidth = 680.dp`) with a pinned `TopAppBar` and live in-place **Settings Search** (`SettingsSearchField`) that filters every section/row by keyword:
 - **Appearance & Theme** summary Bento card (palette, mode, and shape pills) → **`AppearanceThemeSubScreen`**: `ExpressiveLivePreviewCard`, `AppearanceSegmentedRow`, 10 `PaletteSwatchCard`s, and 4 `ArtworkShapeOptionCard`s.
+- **Discovery & Intelligence:**
+  - **Discovery Balance:** Persisted `discoveryBalance` slider (`0f..1f`, default `0.5f`, snapped in `0.05f` steps) synced with the Smart Mix sheet.
+  - **Suppressed Tracks:** Shows active count from `track_feedback` (combined with `currentEpochDayFlow` so 30-day suppressions expire naturally); tapping opens `SuppressedTracksSheet` with one-tap **Restore** (`deleteByTrackId()`).
+  - **Pause Listening History:** Persisted boolean toggle gating all four history mutation sinks inside `CadencePlaybackService.createDefaultTelemetrySink`.
+  - **Refresh Mixes Now:** Increments `discoverRefreshNonceFlow`, rotating both **Discover** mixes and **Home Daily Picks** with a confirmation snackbar.
+  - **Reset Listening History:** Destructive action with confirmation dialog calling `LibraryRepository.resetListeningHistory()` and `PreferencesRepository.resetListeningTimeMs()` (clears `play_events`, `totalListeningMs`, and per-track playback/affinity counters; keeps favorites, playlists, and library metadata intact).
 - **Audio & Playback:** Gapless toggle, Acoustic Enhance toggle, Crossfade row (`CrossfadePickerSheet`: slider `0..12s` with quick presets `0, 3, 6, 9, 12s`), Pause on Headphone Disconnect toggle, Audio Focus Behavior row (`AudioFocusPickerSheet`).
 - **Library & Storage:** Scanned Folders row (`ScannedFoldersManagerSheet`: list/remove/add), Scan All Folders toggle, Add Music + Rescan buttons, Short Clip Filter pills (`Off`, `< 15s`, `< 30s`, `< 60s`).
-- **Interface & Performance:** Reduce Animations / Performance Mode toggle (shows `AUTO` badge when `isAutoPerformanceMode`), Wavy Scrubber toggle (disabled in Performance Mode), Ambient Aura toggle (disabled in Performance Mode).
+- **Interface & Performance:** Reduce Animations / Performance Mode toggle (shows `AUTO` badge when `isAutoPerformanceMode`), Blur Effects toggle, Wavy Scrubber toggle (disabled in Performance Mode), Ambient Aura toggle (disabled in Performance Mode).
 - **About (`AboutSubScreen`):** 12-lobe emblem, `v${BuildConfig.VERSION_NAME}` pill, tagline, Privacy/Offline row, Engine row, GitHub source link (`https://github.com/devnomadx/cadence`), and `AboutThirdPartyCreditsDialog` (GPLv3 notice + 6 Apache 2.0 credits).
+
+> **Documentation Screenshot Slots (`docs/screenshots/`):** Capture or refresh `discover.png` (Weekly/Monthly Recap card), `settings-discovery.png` (Discovery & Intelligence section), `lyrics-blur.png` (Android 12+ blurred Lyrics sheet), and optional `recap-preview.png` (Recap preview & save sheet). See [`docs/screenshots/README.md`](screenshots/README.md).
 
 ---
 
@@ -160,9 +169,10 @@ Centered layout (`maxWidth = 680.dp`) with a pinned `TopAppBar` and live in-plac
   - Schema version **9** (`exportSchema = true`, exported JSON schemas in `app/schemas/com.example.data.db.CadenceDatabase/`).
   - Explicit non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_8_9`) covering language metadata (`5 → 6`), durable `play_events` telemetry (`6 → 7`), audio analysis columns on `tracks` (`7 → 8`), and `track_feedback` (`8 → 9`).
   - Playlist track removal runs inside `@Transaction removeTrackAndCompact` preserving original `addedAt` timestamps and updating `playlists.updatedAt`.
-  - **11 tables:** `tracks`, `playlists`, `playlist_tracks`, `queue_items`, `saved_folders`, `daily_picks_snapshots`, `daily_picks_snapshot_items`, `session_snapshots`, `session_snapshot_items`, `play_events`, and `track_feedback`.
-- **Preferences (`PreferencesRepository.kt`):** DataStore Preferences storing theme palette, appearance mode, artwork shape, gapless, Acoustic Enhance, crossfade (`0..12s`), headphone disconnect pause, audio focus policy, scan-all-folders flag, short-clip filter threshold, Performance Mode, wavy scrubber, and ambient aura toggles. `safeDataFlow.catch` only swallows `IOException`/`CorruptionException` and rethrows unexpected errors.
-- **Playlist Import/Export & Recap Sharing:** `M3uPlaylistCodec.kt` handles offline M3U import/export; `ListeningRecapRenderer.kt` renders offline listening recap cards locally.
+  - Service-owned telemetry uses `CadencePlaybackService.createDefaultTelemetrySink(...)`: when `pauseListeningHistory` is enabled, `onPlayStarted`, `onPlaybackEvent`, `onListeningTimeAdded`, and `onPlayEventLogged` return immediately, while `onPositionCheckpoint` remains active for resume-playback.
+  - **11 tables (unchanged in v1.5.1):** `tracks`, `playlists`, `playlist_tracks`, `queue_items`, `saved_folders`, `daily_picks_snapshots`, `daily_picks_snapshot_items`, `session_snapshots`, `session_snapshot_items`, `play_events`, and `track_feedback`.
+- **Preferences (`PreferencesRepository.kt`):** DataStore Preferences storing theme palette, appearance mode, artwork shape, gapless, Acoustic Enhance, crossfade (`0..12s`), headphone disconnect pause, audio focus policy, scan-all-folders flag, short-clip filter threshold, Performance Mode, Blur Effects, wavy scrubber, ambient aura, `discoveryBalance` (clamped `0f..1f`, default `0.5f`), `pauseListeningHistory`, `discoverRefreshNonce`, and `totalListeningMs` (cleared by `resetListeningTimeMs()`). `safeDataFlow.catch` only swallows `IOException`/`CorruptionException` and rethrows unexpected errors.
+- **Playlist Import/Export & Recap Rendering:** `M3uPlaylistCodec.kt` handles offline M3U import/export; `ListeningRecapRenderer.kt` handles `1080×1350` bitmap/PNG rendering (delegating `buildPeriodRecap` to `MusicIntelligenceEngine`; legacy `buildRecap` is `@Deprecated`).
 
 ---
 
@@ -234,11 +244,22 @@ Split across `LyricsModelsAndParser.kt`, `EmbeddedLyricsExtractor.kt`, `OfflineL
   - **5 Routine Mixes:** `WEEKEND_ENERGY`, `AFTERNOON_MOMENTUM`, `EVENING_UNWIND`, `LATE_NIGHT_WIND_DOWN`, `MORNING_FOCUS` (active mix first + 3 complements chosen with 7-priority cross-card diversity).
   - **4–5 Mood Playlists**, **Daily Picks** (max 6, keyed by `epochDay`), and **Session/Tune Mixes** (max 10).
 
-### Caching, Immutable Snapshots & Future LLM Contract
+### Unified Orchestration Facade (`MusicIntelligenceEngine.kt`)
+In `v1.5.1`, `MusicIntelligenceEngine` serves as the **single orchestration entry point** across every recommendation, radio, insight, and recap flow:
+- `generateDiscoverFeed(...)` — forwards `feedback` and `playEvents` so direct suppression and soft artist/genre penalties apply **before** anchor selection, mixes, and carousels.
+- `buildSmartMixSession(...)` — used by `RecommendationSnapshotRepository.createLockedTunedSession` / `PlayerViewModel.generateSmartPlaylist` with pre-lock suppression and `historyProfile`.
+- `buildSongRadio(...)` — used by `PlayerViewModel.startSongRadio`, delegating scoring to the shared `TrackSimilarityScorer`.
+- `buildDailyPicks(...)` — used by `RecommendationSnapshotRepository.ensureDailyPicksLocked` (keyed as `"$dateKey:r$refreshNonce"` when refreshed via **Refresh Mixes Now**).
+- `buildListeningInsights(...)` — single source of truth for library-wide `ListeningInsights`.
+- `buildPeriodRecap(...)` & `formatRecapDuration(...)` — time-windowed Weekly (7-day) and Monthly (30-day) `play_events` aggregation, sharing `RecommendationCore.isHiFiTrack` (`Track.isHiFi`), `isEligibleInsightGenre` (excluding `"Audio"`, `"Unknown Genre"`), and `isEligibleInsightArtist` (`"Unknown Artist"`). Hi-Fi % is computed strictly over unique tracks **played inside the selected window** using `roundToInt()`.
+- `generateOfflineRecommendationJson(...)` — delegates affinity/recency/skip math to `RecommendationCore.computeAffinityBreakdown(...)` so there is only one scoring specification alongside the RFC 8259 JSON contract `[Partial]`.
+
+### Caching, Shared Similarity & Immutable Snapshots
+- **`TrackSimilarityScorer` (`SongRadioAndMixFlow.kt`):** Shared helper combining `TempoSimilarity`, loudness, brightness, genre, Jaccard mood tags, optional cosine `moodVectorSimilarity`, artist, concrete language, same-session co-completions (`SessionCoCompletionAnalyzer`), and fading feedback penalties. Used by both `SongRadioBuilder` and `DiscoverFeedGenerator.buildContinueTheVibe`.
 - **`TrackIntelligenceCache` (`LocalIntelligenceCache.kt`):** Computes an **FNV-1a 64-bit fingerprint** over the track library state and caches results inside a time-bucketed `ConcurrentHashMap` (capped at **8 buckets**).
-- **`RecommendationSnapshotRepository.kt`:** Stores Daily Picks and Session Mixes as immutable Room snapshots (`daily_picks_snapshots`, `session_snapshots`) and joins them against live `tracks` on read, so deleted files disappear cleanly without rewriting historical snapshots.
-- **Listening history, song radio & feedback (`PlayEventHistory.kt`, `SongRadioAndMixFlow.kt`):** Aggregates durable `play_events` into a cached `ListeningHistoryProfile` (60s TTL in `LibraryRepository`, invalidated on writes/pruning) and applies durable `track_feedback` preferences (e.g., "Less like this") to radio and mix generation.
-- **Future LLM scaffolding (`MusicIntelligenceEngine.kt`) `[Partial]`:** Contains a `SYSTEM_PROMPT`, RFC 8259 JSON output schema contract, and hallucination-safe `parseOutputJson(..., validTrackIds)` validator ready for a future on-device LLM drop-in, though no LLM runtime is currently invoked.
+- **`RecommendationSnapshotRepository.kt`:** Stores Daily Picks and Session Mixes as immutable Room snapshots (`daily_picks_snapshots`, `session_snapshots`) and joins them against live `tracks` on read. Active `suppressedTrackIds` are filtered **before** locking, and previously locked snapshots containing newly suppressed tracks (or short snapshots) are deleted and regenerated full-sized.
+- **Listening history & feedback (`PlayEventHistory.kt`, `SongRadioAndMixFlow.kt`):** Aggregates durable `play_events` into a cached `ListeningHistoryProfile` (60s TTL in `LibraryRepository`, invalidated on writes/reset/pruning). `TrackFeedbackDecay` computes 30-day half-life direct suppression and soft artist/genre penalties (`buildSoftPenaltyMap`, `filterUnsuppressed`).
+- **Recap rendering (`ListeningRecapRenderer.kt`):** Focused on `1080×1350` bitmap rendering and MediaStore/file export; `buildPeriodRecap` delegates directly to `MusicIntelligenceEngine`, and legacy `buildRecap` is `@Deprecated`.
 
 ### Intelligence Engine Data Flow
 
@@ -246,17 +267,16 @@ Split across `LyricsModelsAndParser.kt`, `EmbeddedLyricsExtractor.kt`, `OfflineL
 flowchart TD
     A[Local Audio Files<br/>MediaStore / SAF / FS] --> B[LocalLibraryScanner +<br/>AudioMetadataEnricher]
     B --> C[(Room DB v9<br/>11 tables incl. play_events & track_feedback)]
-    D[CadencePlaybackService +<br/>PlaybackTelemetryTracker] --> E[SignalProcessor<br/>skip -0.22 · complete +0.18 · fav +0.35]
+    D[CadencePlaybackService +<br/>createDefaultTelemetrySink] -->|Gated by pauseListeningHistory<br/>position checkpoint always ON| E[SignalProcessor<br/>skip -0.22 · complete +0.18 · fav +0.35]
     E --> F[Durable play_events +<br/>64-Entry Ring Buffer & 60s Profile Cache]
-    C --> G[TrackFeatureMatrix<br/>Structure-of-Arrays]
-    F --> G
-    G --> H[TrackIntelligenceCache<br/>FNV-1a 64-bit · max 8 buckets]
-    H --> I[RecommendationCore<br/>Affinity 0..1 · MergeSort IntArray]
-    I --> J[60/25/15 Bucket Split<br/>Artist Cap 2 · Window-4 Spacing]
-    J --> K[DiscoverFeedGenerator +<br/>LocalMoodAndAffinityEngine]
-    K --> L[(Room Snapshots<br/>daily_picks · session_snapshots)]
-    L -->|Joined w/ live tracks| M[Home Daily Picks &<br/>Discover Editorial Shelves]
-    K -->|Optional contract| N[MusicIntelligenceEngine<br/>SYSTEM_PROMPT / JSON validator - Partial]
+    C --> MIE[MusicIntelligenceEngine<br/>Single Orchestration Facade]
+    F --> MIE
+    MIE --> G[TrackFeatureMatrix &<br/>TrackIntelligenceCache FNV-1a]
+    G --> I[RecommendationCore +<br/>TrackFeedbackDecay + TrackSimilarityScorer]
+    I -->|Pre-lock suppression & historyProfile| L[(Room Snapshots<br/>daily_picks :rN · session_snapshots)]
+    L -->|Joined w/ live tracks| M[Home Daily Picks · Discover ·<br/>Smart Mix · Song Radio]
+    MIE --> R[ListeningInsights &<br/>Weekly/Monthly buildPeriodRecap]
+    R --> PNG[ListeningRecapRenderer<br/>1080×1350 PNG Export]
 ```
 
 ---
@@ -276,7 +296,6 @@ flowchart TD
 - **Stale lyrics risk in `FastCacheKey` (`OfflineLyricsLoader.kt`):** `FastCacheKey` omits `fileLastModifiedMs`, so an in-place `.lrc`/`.elrc` sidecar edit where the audio file size stays unchanged can serve cached stale lyrics on `peekCachedLyrics` until LRU eviction or process restart.
 - **`LibraryScreen` empty-state fallback (`LibraryScreen.kt`):** Under specific main-hub conditions, `LibraryScreen` may fall back to `uiState.allTracks` when `displayedTracks` is empty `[Inferred]`.
 - **Transient crossfade player audio effects:** The secondary `crossfadePlayer` used during overlapping crossfade transitions does not attach its own `AcousticEnhanceEngine` / `AudioEffectSessionBroadcaster` session.
-- **Hi-Fi metric labeling (`DiscoverEditorialSections.kt`):** The UI string `insight_lossless_ratio` renders `%1$d/%2$d Hi-Fi` (matching `Track.isHiFi`, which includes lossless and high-bitrate `>= 320 kbps` tracks).
 
 #### Accessibility, Localization & Code Hygiene
 - **Hardcoded UI strings:** `HomeScreen` (`formatHomeSubtitle`, `HomeMoodDisplay`) and parts of `LibraryScreen`, `DiscoverScreen`, and `SettingsScreen` contain hardcoded English literals instead of `strings.xml` entries, hindering localization.

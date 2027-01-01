@@ -75,19 +75,23 @@ internal object EmbeddedLyricsExtractor {
         }
 
         // Fast seekable path for content:// URIs via ParcelFileDescriptor -> FileChannel
+        var pfdParsedCleanly = false
         val seekableResult = runCatching {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).use { fis ->
                     val channel = fis.channel
-                    if (channel.size() >= 12L) {
+                    val result = if (channel.size() >= 12L) {
                         extractFromReader(FileChannelSeekableReader(channel))
                     } else {
                         null
                     }
+                    pfdParsedCleanly = true
+                    result
                 }
             }
         }.getOrNull()
         if (seekableResult != null) return seekableResult
+        if (pfdParsedCleanly) return null
 
         // Fallback streaming read for virtual/non-seekable content providers
         val streamBytes = runCatching {

@@ -21,8 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.StableList
 import com.example.data.toStableList
-import java.util.concurrent.Executors
+import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @Keep
 enum class AudioOutputRouteType {
@@ -99,7 +103,7 @@ object AudioOutputMonitor {
         for (info in rawDevices) {
             val routeType = mapDeviceType(info.type) ?: continue
             val friendlyName = resolveDeviceName(info, routeType)
-            val dedupeKey = "${routeType.name}:${friendlyName.lowercase()}"
+            val dedupeKey = "${routeType.name}:${friendlyName.lowercase(Locale.ROOT)}"
             if (seenKeys.add(dedupeKey)) {
                 candidates += AudioOutputDevice(
                     id = info.id,
@@ -276,9 +280,20 @@ object AudioOutputMonitor {
     }
 }
 
-private val audioRouteExecutor = Executors.newSingleThreadExecutor { runnable ->
-    Thread(runnable, "cadence-audio-route").apply { isDaemon = true }
-}
+private val audioRouteThreadCounter = AtomicInteger(1)
+private val audioRouteExecutor = ThreadPoolExecutor(
+    0,
+    2,
+    30L,
+    TimeUnit.SECONDS,
+    ArrayBlockingQueue(4),
+    { runnable ->
+        Thread(runnable, "cadence-audio-route-${audioRouteThreadCounter.getAndIncrement()}").apply {
+            isDaemon = true
+        }
+    },
+    ThreadPoolExecutor.DiscardOldestPolicy()
+)
 
 /**
  * Lifecycle-safe Compose observer for active Android audio output routes.
@@ -298,13 +313,15 @@ fun rememberAudioOutputState(): AudioOutputState {
         val disposed = AtomicBoolean(false)
 
         fun refreshAsync() {
-            audioRouteExecutor.execute {
-                if (disposed.get()) return@execute
-                val updated = runCatching { AudioOutputMonitor.queryAudioOutputState(appContext) }.getOrNull()
-                if (!disposed.get() && updated != null) {
-                    mainHandler.post {
-                        if (!disposed.get() && outputState != updated) {
-                            outputState = updated
+            runCatching {
+                audioRouteExecutor.execute {
+                    if (disposed.get()) return@execute
+                    val updated = runCatching { AudioOutputMonitor.queryAudioOutputState(appContext) }.getOrNull()
+                    if (!disposed.get() && updated != null) {
+                        mainHandler.post {
+                            if (!disposed.get() && outputState != updated) {
+                                outputState = updated
+                            }
                         }
                     }
                 }

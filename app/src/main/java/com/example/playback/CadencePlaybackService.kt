@@ -30,6 +30,7 @@ import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
@@ -78,7 +79,12 @@ class CadencePlaybackService : MediaSessionService() {
     private val acousticEnhancer = AcousticEnhanceEngine()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val telemetryIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val telemetryChannel = Channel<TelemetryAction>(capacity = Channel.UNLIMITED)
+    private data class EpochedTelemetryAction(
+        val epoch: Long,
+        val action: TelemetryAction
+    )
+
+    private val telemetryChannel = Channel<EpochedTelemetryAction>(capacity = Channel.UNLIMITED)
     private lateinit var preferencesRepository: PreferencesRepository
     private lateinit var libraryRepository: LibraryRepository
     private var telemetryTracker = PlaybackTelemetryTracker(
@@ -88,8 +94,8 @@ class CadencePlaybackService : MediaSessionService() {
     private var telemetryTickJob: Job? = null
     private var telemetryConsumerJob: Job? = null
     private var telemetrySinkOverride: PlaybackTelemetrySink? = null
-    private var pendingCrossfadeHandoffIndex: Int = C.INDEX_UNSET
-    private var failedCrossfadeMediaItemIndex: Int = C.INDEX_UNSET
+    private var pendingCrossfadeHandoffMediaId: String? = null
+    private var failedCrossfadeMediaId: String? = null
     private var pendingStartSource: String? = null
 
     @Volatile
@@ -103,7 +109,7 @@ class CadencePlaybackService : MediaSessionService() {
     private var resumeOnAudioFocusGain: Boolean = false
     private var isCrossfading: Boolean = false
     private var isPerformingHandoff: Boolean = false
-    private var crossfadeNextMediaItemIndex: Int = C.INDEX_UNSET
+    private var crossfadeNextMediaId: String? = null
     private var crossfadeTotalMs: Long = 0L
     private var crossfadeVolumeScale: Float = 1.0f
     private var crossfadeIncomingScale: Float = 0.0f
@@ -288,15 +294,31 @@ class CadencePlaybackService : MediaSessionService() {
             }
         }
 
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            val player = exoPlayer ?: return
+            val targetId = crossfadeNextMediaId
+            if (isCrossfading && targetId != null) {
+                val nextIdx = player.nextMediaItemIndex
+                val stillNext = nextIdx != C.INDEX_UNSET &&
+                    nextIdx < player.mediaItemCount &&
+                    player.getMediaItemAt(nextIdx).mediaId == targetId
+                if (!stillNext) {
+                    cancelAndReleaseCrossfadePlayer()
+                    crossfadeVolumeScale = 1.0f
+                    applyEffectiveVolume()
+                }
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val player = exoPlayer ?: return
             val isCrossfadeHandoff = isPerformingHandoff ||
-                (pendingCrossfadeHandoffIndex != C.INDEX_UNSET &&
-                    player.currentMediaItemIndex == pendingCrossfadeHandoffIndex)
+                (pendingCrossfadeHandoffMediaId != null &&
+                    mediaItem?.mediaId == pendingCrossfadeHandoffMediaId)
             if (isCrossfadeHandoff) {
-                pendingCrossfadeHandoffIndex = C.INDEX_UNSET
+                pendingCrossfadeHandoffMediaId = null
             }
-            failedCrossfadeMediaItemIndex = C.INDEX_UNSET
+            failedCrossfadeMediaId = null
             val mappedReason = when {
                 isCrossfadeHandoff -> TransitionReason.CROSSFADE_HANDOFF
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> TransitionReason.AUTO
@@ -439,7 +461,7 @@ class CadencePlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             dispatchTelemetry(telemetryTracker.onPlayerError())
             stopTelemetryTickLoop()
-            pendingCrossfadeHandoffIndex = C.INDEX_UNSET
+            pendingCrossfadeHandoffMediaId = null
             cancelGapDelay()
             stopFadeMonitor()
             cancelAndReleaseCrossfadePlayer()
@@ -488,8 +510,9 @@ class CadencePlaybackService : MediaSessionService() {
             .setSessionActivity(sessionActivityIntent)
             .build()
 
-        preferencesRepository = PreferencesRepository(applicationContext)
-        libraryRepository = LibraryRepository(applicationContext, preferencesRepository)
+        val app = application as? com.example.CadenceApplication
+        preferencesRepository = app?.preferencesRepository ?: PreferencesRepository(applicationContext)
+        libraryRepository = app?.libraryRepository ?: LibraryRepository(applicationContext, preferencesRepository)
         startTelemetryConsumer()
 
         serviceScope.launch {
@@ -501,7 +524,12 @@ class CadencePlaybackService : MediaSessionService() {
 
     private fun startTelemetryConsumer() {
         telemetryConsumerJob = telemetryIoScope.launch {
-            for (action in telemetryChannel) {
+            for (entry in telemetryChannel) {
+                val action = entry.action
+                val isStaleHistoryAction = action !is TelemetryAction.Checkpoint &&
+                    ::libraryRepository.isInitialized &&
+                    entry.epoch < libraryRepository.historyResetEpoch.get()
+                if (isStaleHistoryAction) continue
                 val sink = telemetrySinkOverride ?: defaultTelemetrySink
                 runCatching {
                     when (action) {
@@ -524,33 +552,17 @@ class CadencePlaybackService : MediaSessionService() {
     }
 
     private val defaultTelemetrySink: PlaybackTelemetrySink by lazy {
-        object : PlaybackTelemetrySink {
-            override suspend fun onPlayStarted(trackId: String, timestampMs: Long) {
-                libraryRepository.recordTrackPlay(trackId, timestampMs)
-            }
-
-            override suspend fun onPlaybackEvent(event: com.example.data.intelligence.RawPlaybackEvent) {
-                libraryRepository.processPlaybackEvent(event)
-            }
-
-            override suspend fun onPositionCheckpoint(trackId: String, positionMs: Long) {
-                preferencesRepository.savePlaybackPosition(trackId, positionMs)
-            }
-
-            override suspend fun onListeningTimeAdded(deltaMs: Long) {
-                preferencesRepository.addListeningTimeMs(deltaMs)
-            }
-
-            override suspend fun onPlayEventLogged(event: com.example.data.intelligence.PlayEventRecord) {
-                libraryRepository.recordPlayEvent(event)
-            }
-        }
+        createDefaultTelemetrySink(
+            preferencesRepository = preferencesRepository,
+            libraryRepository = libraryRepository
+        )
     }
 
     private fun dispatchTelemetry(actions: List<TelemetryAction>) {
         if (actions.isEmpty()) return
+        val epoch = if (::libraryRepository.isInitialized) libraryRepository.historyResetEpoch.get() else 0L
         for (action in actions) {
-            telemetryChannel.trySend(action)
+            telemetryChannel.trySend(EpochedTelemetryAction(epoch = epoch, action = action))
         }
     }
 
@@ -616,6 +628,8 @@ class CadencePlaybackService : MediaSessionService() {
         }
     }
 
+    private var latestWidgetStartId: Int = -1
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
         val action = intent?.action
@@ -623,14 +637,34 @@ class CadencePlaybackService : MediaSessionService() {
         val isWidgetAction = action == CadencePlayerWidgetProvider.ACTION_TOGGLE_PLAY_PAUSE ||
             action == CadencePlayerWidgetProvider.ACTION_NEXT ||
             action == CadencePlayerWidgetProvider.ACTION_PREVIOUS
-        if (player != null && isWidgetAction) {
+        if (isWidgetAction) {
+            latestWidgetStartId = startId
+            if (!postMinimalWidgetForeground()) {
+                return START_NOT_STICKY
+            }
+            if (player == null) {
+                stopIdleWidgetForegroundAndSelf(startId)
+                return START_NOT_STICKY
+            }
             if (player.mediaItemCount == 0 || player.currentMediaItem == null) {
-                restoreQueueAndHandleWidgetAction(action, startId)
+                restoreQueueAndHandleWidgetAction(action, startId, foregroundAlreadyPosted = true)
                 return START_NOT_STICKY
             }
             executeWidgetActionOnPlayer(player, action)
+            reconcileWidgetForegroundAfterAction(player)
         }
         return result
+    }
+
+    private fun reconcileWidgetForegroundAfterAction(player: ExoPlayer) {
+        if (player.playWhenReady) {
+            mediaSession?.let { onUpdateNotification(it, true) }
+            dismissIdleWidgetNotification()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }
+        }
     }
 
     private fun executeWidgetActionOnPlayer(player: ExoPlayer, action: String) {
@@ -671,8 +705,14 @@ class CadencePlaybackService : MediaSessionService() {
      * queue from Room on IO, and performs the widget action. Stops cleanly only when no playable
      * tracks exist.
      */
-    private fun restoreQueueAndHandleWidgetAction(action: String, startId: Int) {
-        postMinimalWidgetForeground()
+    private fun restoreQueueAndHandleWidgetAction(
+        action: String,
+        startId: Int,
+        foregroundAlreadyPosted: Boolean = false
+    ) {
+        if (!foregroundAlreadyPosted && !postMinimalWidgetForeground()) {
+            return
+        }
         widgetRestoreJob?.cancel()
         widgetRestoreJob = serviceScope.launch {
             val loaded = withContext(Dispatchers.IO) {
@@ -702,7 +742,9 @@ class CadencePlaybackService : MediaSessionService() {
 
             val player = exoPlayer
             if (loaded == null || player == null) {
-                stopIdleWidgetForegroundAndSelf(startId)
+                if (startId == latestWidgetStartId) {
+                    stopIdleWidgetForegroundAndSelf(startId)
+                }
                 return@launch
             }
 
@@ -739,7 +781,7 @@ class CadencePlaybackService : MediaSessionService() {
                 }
             }
             updateWidgetFromPlayer(player)
-            dismissIdleWidgetNotification()
+            reconcileWidgetForegroundAfterAction(player)
         }
     }
 
@@ -752,9 +794,9 @@ class CadencePlaybackService : MediaSessionService() {
         val playbackSpeed: Float
     )
 
-    private fun postMinimalWidgetForeground() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        runCatching {
+    private fun postMinimalWidgetForeground(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return runCatching {
             val nm = getSystemService(NotificationManager::class.java)
             if (nm != null && nm.getNotificationChannel(IDLE_WIDGET_CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
@@ -780,8 +822,14 @@ class CadencePlaybackService : MediaSessionService() {
                 0
             }
             ServiceCompat.startForeground(this, IDLE_WIDGET_NOTIFICATION_ID, notification, fgsType)
-        }.onFailure { err ->
-            Log.w(TAG, "Unable to satisfy foreground start for cold widget action", err)
+            true
+        }.getOrElse { err ->
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Unable to satisfy foreground start for cold widget action", err)
+            } else {
+                Log.w(TAG, "Unable to satisfy foreground start for cold widget action: ${err.javaClass.simpleName}")
+            }
+            false
         }
     }
 
@@ -798,7 +846,7 @@ class CadencePlaybackService : MediaSessionService() {
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             }
         }
-        stopSelf(startId)
+        stopSelfResult(startId)
     }
 
     private fun updateWidgetFromPlayer(player: ExoPlayer) {
@@ -880,11 +928,12 @@ class CadencePlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun obtainCrossfadePlayer(): ExoPlayer {
         crossfadePlayer?.let { return it }
+        // Secondary fade-in preview shares the primary player's wake lock (no duplicate WAKE_MODE_LOCAL).
+        // Released immediately on handoff, pause, seek, error, or queue change.
         val renderersFactory = FloatOutputRenderersFactory(this)
         return ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(buildMusicAudioAttributes(), /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
             .also {
                 it.volume = 0f
@@ -895,8 +944,12 @@ class CadencePlaybackService : MediaSessionService() {
 
     private val crossfadeErrorListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
-            Log.w(TAG, "Crossfade preview failed; falling back to primary player", error)
-            failedCrossfadeMediaItemIndex = crossfadeNextMediaItemIndex
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Crossfade preview failed; falling back to primary player", error)
+            } else {
+                Log.w(TAG, "Crossfade preview failed; falling back to primary player: ${error.errorCodeName}")
+            }
+            failedCrossfadeMediaId = crossfadeNextMediaId
             cancelAndReleaseCrossfadePlayer()
             crossfadeVolumeScale = 1.0f
             applyEffectiveVolume()
@@ -905,7 +958,7 @@ class CadencePlaybackService : MediaSessionService() {
 
     private fun cancelAndReleaseCrossfadePlayer() {
         isCrossfading = false
-        crossfadeNextMediaItemIndex = C.INDEX_UNSET
+        crossfadeNextMediaId = null
         crossfadeTotalMs = 0L
         crossfadeIncomingScale = 0f
         crossfadePlayer?.run {
@@ -955,11 +1008,12 @@ class CadencePlaybackService : MediaSessionService() {
                 if (canCrossfade && remaining <= fadeMs) {
                     if (!isCrossfading) {
                         val nextIdx = player.nextMediaItemIndex
-                        if (nextIdx != C.INDEX_UNSET &&
-                            nextIdx != failedCrossfadeMediaItemIndex &&
-                            nextIdx < player.mediaItemCount
-                        ) {
-                            val nextItem = player.getMediaItemAt(nextIdx)
+                        val nextItem = if (nextIdx != C.INDEX_UNSET && nextIdx < player.mediaItemCount) {
+                            player.getMediaItemAt(nextIdx)
+                        } else {
+                            null
+                        }
+                        if (nextItem != null && nextItem.mediaId != failedCrossfadeMediaId) {
                             val secondary = obtainCrossfadePlayer()
                             secondary.setMediaItem(nextItem)
                             secondary.playbackParameters = player.playbackParameters
@@ -967,7 +1021,7 @@ class CadencePlaybackService : MediaSessionService() {
                             secondary.prepare()
                             secondary.play()
                             isCrossfading = true
-                            crossfadeNextMediaItemIndex = nextIdx
+                            crossfadeNextMediaId = nextItem.mediaId
                             crossfadeTotalMs = remaining.coerceAtLeast(300L)
                         }
                     }
@@ -1001,9 +1055,19 @@ class CadencePlaybackService : MediaSessionService() {
     }
 
     private fun performCrossfadeHandoff(primary: ExoPlayer) {
-        val targetIndex = crossfadeNextMediaItemIndex
+        val targetMediaId = crossfadeNextMediaId
         val secondary = crossfadePlayer
-        if (targetIndex == C.INDEX_UNSET || targetIndex >= primary.mediaItemCount || secondary == null) {
+        val nextIdx = primary.nextMediaItemIndex
+        val resolvedIndex = if (targetMediaId != null &&
+            nextIdx != C.INDEX_UNSET &&
+            nextIdx < primary.mediaItemCount &&
+            primary.getMediaItemAt(nextIdx).mediaId == targetMediaId
+        ) {
+            nextIdx
+        } else {
+            C.INDEX_UNSET
+        }
+        if (resolvedIndex == C.INDEX_UNSET || secondary == null) {
             cancelAndReleaseCrossfadePlayer()
             crossfadeVolumeScale = 1.0f
             applyEffectiveVolume()
@@ -1011,10 +1075,10 @@ class CadencePlaybackService : MediaSessionService() {
         }
 
         isPerformingHandoff = true
-        pendingCrossfadeHandoffIndex = targetIndex
+        pendingCrossfadeHandoffMediaId = targetMediaId
         try {
             val handoffPos = secondary.currentPosition.coerceAtLeast(0L)
-            primary.seekTo(targetIndex, handoffPos)
+            primary.seekTo(resolvedIndex, handoffPos)
             crossfadeVolumeScale = 1.0f
             crossfadeIncomingScale = 0.0f
             applyEffectiveVolume()
@@ -1039,7 +1103,11 @@ class CadencePlaybackService : MediaSessionService() {
         runCatching {
             super.onUpdateNotification(session, startInForegroundRequired)
         }.onFailure { err ->
-            Log.w(TAG, "Failed to update playback notification", err)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Failed to update playback notification", err)
+            } else {
+                Log.w(TAG, "Failed to update playback notification: ${err.javaClass.simpleName}")
+            }
         }
     }
 
@@ -1048,7 +1116,9 @@ class CadencePlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0 ||
+        if (player == null ||
+            (!player.playWhenReady && !isInInterTrackGapPause) ||
+            player.mediaItemCount == 0 ||
             player.playbackState == Player.STATE_ENDED
         ) {
             stopSelf()
@@ -1066,8 +1136,8 @@ class CadencePlaybackService : MediaSessionService() {
         } else {
             telemetryIoScope.cancel()
         }
-        pendingCrossfadeHandoffIndex = C.INDEX_UNSET
-        failedCrossfadeMediaItemIndex = C.INDEX_UNSET
+        pendingCrossfadeHandoffMediaId = null
+        failedCrossfadeMediaId = null
         widgetRestoreJob?.cancel()
         widgetRestoreJob = null
         stopFadeMonitor()
@@ -1109,6 +1179,35 @@ class CadencePlaybackService : MediaSessionService() {
             val outgoing = cos(angle).toFloat().coerceIn(0f, 1f)
             val incoming = sin(angle).toFloat().coerceIn(0f, 1f)
             return outgoing to incoming
+        }
+
+        internal fun createDefaultTelemetrySink(
+            preferencesRepository: PreferencesRepository,
+            libraryRepository: LibraryRepository
+        ): PlaybackTelemetrySink = object : PlaybackTelemetrySink {
+            override suspend fun onPlayStarted(trackId: String, timestampMs: Long) {
+                if (preferencesRepository.isPauseListeningHistoryEnabled()) return
+                libraryRepository.recordTrackPlay(trackId, timestampMs)
+            }
+
+            override suspend fun onPlaybackEvent(event: com.example.data.intelligence.RawPlaybackEvent) {
+                if (preferencesRepository.isPauseListeningHistoryEnabled()) return
+                libraryRepository.processPlaybackEvent(event)
+            }
+
+            override suspend fun onPositionCheckpoint(trackId: String, positionMs: Long) {
+                preferencesRepository.savePlaybackPosition(trackId, positionMs)
+            }
+
+            override suspend fun onListeningTimeAdded(deltaMs: Long) {
+                if (preferencesRepository.isPauseListeningHistoryEnabled()) return
+                preferencesRepository.addListeningTimeMs(deltaMs)
+            }
+
+            override suspend fun onPlayEventLogged(event: com.example.data.intelligence.PlayEventRecord) {
+                if (preferencesRepository.isPauseListeningHistoryEnabled()) return
+                libraryRepository.recordPlayEvent(event)
+            }
         }
     }
 }

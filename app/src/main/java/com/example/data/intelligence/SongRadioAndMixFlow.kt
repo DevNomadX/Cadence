@@ -93,6 +93,34 @@ object TrackFeedbackDecay {
         }
         return penalty.coerceIn(0f, 1f)
     }
+
+    /**
+     * Builds a trackId -> soft feedback penalty (`0f..1f`) map for [tracks], including mild
+     * artist/genre penalties derived from flagged tracks in [directPenaltyMap].
+     */
+    fun buildSoftPenaltyMap(
+        tracks: List<Track>,
+        directPenaltyMap: Map<String, Float>
+    ): Map<String, Float> {
+        if (directPenaltyMap.isEmpty() || tracks.isEmpty()) return emptyMap()
+        val tracksById = tracks.associateBy { it.id }
+        val out = HashMap<String, Float>(tracks.size)
+        for (track in tracks) {
+            val penalty = softPenaltyForTrack(track, directPenaltyMap, tracksById)
+            if (penalty >= 0.01f) {
+                out[track.id] = penalty
+            }
+        }
+        return out
+    }
+
+    /** Removes tracks that are actively suppressed by [directPenaltyMap]. */
+    fun filterUnsuppressed(
+        tracks: List<Track>,
+        directPenaltyMap: Map<String, Float>
+    ): List<Track> =
+        if (directPenaltyMap.isEmpty()) tracks
+        else tracks.filterNot { isActivelySuppressed(it.id, directPenaltyMap) }
 }
 
 /** Result of comparing two tempos while accounting for half-time and double-time equivalence. */
@@ -411,6 +439,97 @@ data class SongRadioResult(
  * - Real same-session co-completions from `play_events`
  * - Fading "Less like this" penalties (30-day half-life)
  */
+/**
+ * Shared similarity scorer used by both [SongRadioBuilder] and Discover's "Similar Vibe"
+ * section so tempo (including half/double), measured loudness/brightness, genre/mood overlap,
+ * artist, language, same-session co-completions, and feedback penalties stay aligned.
+ */
+internal object TrackSimilarityScorer {
+    fun score(
+        seedTrack: Track,
+        candidate: Track,
+        seedArtist: String = normalizedArtist(seedTrack.artist),
+        seedGenre: String = normalizedGenre(seedTrack.genre),
+        seedLang: String? = concreteLanguage(seedTrack.language),
+        seedMoods: Set<SmartMoodTag> = seedTrack.resolvedMoodTags().filter { it != SmartMoodTag.LOSSLESS_HIFI }.toSet(),
+        coCompletionCount: Int = 0,
+        feedbackPenalty: Float = 0f,
+        moodVectorSimilarity: Float? = null
+    ): Float {
+        var weightedScore = 0f
+        var maxPossibleWeight = 0f
+
+        // Tempo (with half/double handling)
+        val tempo = TempoSimilarity.compare(seedTrack.resolvedBpm, candidate.resolvedBpm)
+        if (tempo.effectiveDeltaBpm >= 0) {
+            weightedScore += tempo.similarity * 0.28f
+            maxPossibleWeight += 0.28f
+        }
+
+        // Loudness (only when both tracks are measured)
+        if (seedTrack.hasMeasuredLoudness && candidate.hasMeasuredLoudness) {
+            val sim = (1f - abs(seedTrack.loudness - candidate.loudness)).coerceIn(0f, 1f)
+            weightedScore += sim * 0.16f
+            maxPossibleWeight += 0.16f
+        }
+
+        // Brightness (only when both tracks are measured)
+        if (seedTrack.hasMeasuredBrightness && candidate.hasMeasuredBrightness) {
+            val sim = (1f - abs(seedTrack.brightness - candidate.brightness)).coerceIn(0f, 1f)
+            weightedScore += sim * 0.14f
+            maxPossibleWeight += 0.14f
+        }
+
+        // Genre & mood tags
+        val candGenre = normalizedGenre(candidate.genre)
+        if (seedGenre.isNotEmpty() || candGenre.isNotEmpty()) {
+            val genreSim = if (seedGenre.isNotEmpty() && seedGenre == candGenre) 1f else 0f
+            weightedScore += genreSim * 0.18f
+            maxPossibleWeight += 0.18f
+        }
+        if (seedMoods.isNotEmpty()) {
+            val candMoods = candidate.resolvedMoodTags().filter { it != SmartMoodTag.LOSSLESS_HIFI }.toSet()
+            if (candMoods.isNotEmpty()) {
+                val overlap = seedMoods.intersect(candMoods).size.toFloat() /
+                    seedMoods.union(candMoods).size.toFloat()
+                weightedScore += overlap * 0.08f
+                maxPossibleWeight += 0.08f
+            }
+        }
+
+        // Optional cosine mood vector similarity (used by Discover Continue the Vibe)
+        if (moodVectorSimilarity != null && moodVectorSimilarity.isFinite()) {
+            weightedScore += moodVectorSimilarity.coerceIn(0f, 1f) * 0.18f
+            maxPossibleWeight += 0.18f
+        }
+
+        // Artist
+        val candArtist = normalizedArtist(candidate.artist)
+        if (seedArtist.isNotEmpty() && candArtist.isNotEmpty()) {
+            if (seedArtist == candArtist) weightedScore += 0.16f
+            maxPossibleWeight += 0.16f
+        }
+
+        // Language
+        val candLang = concreteLanguage(candidate.language)
+        if (seedLang != null && candLang != null) {
+            if (seedLang.equals(candLang, ignoreCase = true)) weightedScore += 0.12f
+            maxPossibleWeight += 0.12f
+        }
+
+        val baseNormalized = if (maxPossibleWeight > 0f) weightedScore / maxPossibleWeight else 0f
+
+        // Session co-completions strictly boost tracks completed in the same session as seed
+        val coBoost = if (coCompletionCount > 0) {
+            (ln(1.0 + coCompletionCount.toDouble()) / ln(4.0)).toFloat().coerceIn(0f, 1f) * 0.28f
+        } else {
+            0f
+        }
+
+        return baseNormalized + coBoost - feedbackPenalty.coerceIn(0f, 1f) * 0.65f
+    }
+}
+
 object SongRadioBuilder {
     const val DEFAULT_MAX_RADIO_TRACKS: Int = 25
 
@@ -437,74 +556,17 @@ object SongRadioBuilder {
             .filter { it.id != seedTrack.id }
             .filterNot { TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties) }
             .map { cand ->
-                var weightedScore = 0f
-                var maxPossibleWeight = 0f
-
-                // Tempo (with half/double handling)
-                val tempo = TempoSimilarity.compare(seedTrack.resolvedBpm, cand.resolvedBpm)
-                if (tempo.effectiveDeltaBpm >= 0) {
-                    weightedScore += tempo.similarity * 0.28f
-                    maxPossibleWeight += 0.28f
-                }
-
-                // Loudness (only when both tracks are measured)
-                if (seedTrack.hasMeasuredLoudness && cand.hasMeasuredLoudness) {
-                    val sim = (1f - abs(seedTrack.loudness - cand.loudness)).coerceIn(0f, 1f)
-                    weightedScore += sim * 0.16f
-                    maxPossibleWeight += 0.16f
-                }
-
-                // Brightness (only when both tracks are measured)
-                if (seedTrack.hasMeasuredBrightness && cand.hasMeasuredBrightness) {
-                    val sim = (1f - abs(seedTrack.brightness - cand.brightness)).coerceIn(0f, 1f)
-                    weightedScore += sim * 0.14f
-                    maxPossibleWeight += 0.14f
-                }
-
-                // Genre & mood
-                val candGenre = normalizedGenre(cand.genre)
-                if (seedGenre.isNotEmpty() || candGenre.isNotEmpty()) {
-                    val genreSim = if (seedGenre.isNotEmpty() && seedGenre == candGenre) 1f else 0f
-                    weightedScore += genreSim * 0.18f
-                    maxPossibleWeight += 0.18f
-                }
-                if (seedMoods.isNotEmpty()) {
-                    val candMoods = cand.resolvedMoodTags().filter { it != SmartMoodTag.LOSSLESS_HIFI }.toSet()
-                    if (candMoods.isNotEmpty()) {
-                        val overlap = seedMoods.intersect(candMoods).size.toFloat() /
-                            seedMoods.union(candMoods).size.toFloat()
-                        weightedScore += overlap * 0.08f
-                        maxPossibleWeight += 0.08f
-                    }
-                }
-
-                // Artist
-                val candArtist = normalizedArtist(cand.artist)
-                if (seedArtist.isNotEmpty() && candArtist.isNotEmpty()) {
-                    if (seedArtist == candArtist) weightedScore += 0.16f
-                    maxPossibleWeight += 0.16f
-                }
-
-                // Language
-                val candLang = concreteLanguage(cand.language)
-                if (seedLang != null && candLang != null) {
-                    if (seedLang.equals(candLang, ignoreCase = true)) weightedScore += 0.12f
-                    maxPossibleWeight += 0.12f
-                }
-
-                val baseNormalized = if (maxPossibleWeight > 0f) weightedScore / maxPossibleWeight else 0f
-
-                // Session co-completions strictly boost tracks completed in the same session as seed
-                val coCount = coCounts[cand.id] ?: 0
-                val coBoost = if (coCount > 0) {
-                    (ln(1.0 + coCount.toDouble()) / ln(4.0)).toFloat().coerceIn(0f, 1f) * 0.28f
-                } else {
-                    0f
-                }
-
                 val feedbackPenalty = TrackFeedbackDecay.softPenaltyForTrack(cand, directPenalties, tracksById)
-                val finalScore = (baseNormalized + coBoost - feedbackPenalty * 0.65f)
-
+                val finalScore = TrackSimilarityScorer.score(
+                    seedTrack = seedTrack,
+                    candidate = cand,
+                    seedArtist = seedArtist,
+                    seedGenre = seedGenre,
+                    seedLang = seedLang,
+                    seedMoods = seedMoods,
+                    coCompletionCount = coCounts[cand.id] ?: 0,
+                    feedbackPenalty = feedbackPenalty
+                )
                 cand to finalScore
             }
             .sortedWith(compareByDescending<Pair<Track, Float>> { it.second }.thenBy { it.first.id })

@@ -467,11 +467,10 @@ fun CadenceApp(
             m3uImportLauncher.launch(
                 arrayOf(
                     "audio/x-mpegurl",
+                    "audio/mpegurl",
                     "application/vnd.apple.mpegurl",
                     "application/x-mpegurl",
-                    "audio/mpegurl",
-                    "text/plain",
-                    "*/*"
+                    "text/plain"
                 )
             )
         }
@@ -1285,6 +1284,7 @@ private fun DiscoverTabHost(
     onSaveRecapImage: (() -> Unit)? = null
 ) {
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
+    val isSavingRecap by viewModel.isSavingRecapState.collectAsStateWithLifecycle()
     val onPlaySection = remember(onPlayTracksFromLibrary) {
         { tracks: StableList<Track> -> onPlayTracksFromLibrary(tracks, false) }
     }
@@ -1292,6 +1292,7 @@ private fun DiscoverTabHost(
     val onSaveMixAsPlaylist = remember(viewModel) { viewModel::saveSmartPlaylist }
     val onUpdateTuneConfig = remember(viewModel) { viewModel::updateDiscoverTuneConfig }
     val onResetTuneConfig = remember(viewModel) { viewModel::resetDiscoverTuneConfig }
+    val onSaveRecapForPeriod = remember(viewModel) { viewModel::saveRecapImage }
     val onStartRadio = remember(viewModel) { viewModel::startSongRadio }
     val onLessLikeThis = remember(viewModel) { viewModel::markLessLikeThis }
     val onPlayNext = remember(viewModel) { viewModel::playNext }
@@ -1317,6 +1318,8 @@ private fun DiscoverTabHost(
         onGenerateTunedSmartPlaylist = onGenerateTunedSmartPlaylist,
         onOpenSearch = onOpenSearch,
         onSaveRecapImage = onSaveRecapImage,
+        onSaveRecapForPeriod = onSaveRecapForPeriod,
+        isSavingRecap = isSavingRecap,
         onStartRadio = onStartRadio,
         onLessLikeThis = onLessLikeThis,
         onPlayNext = onPlayNext,
@@ -1337,6 +1340,9 @@ private fun SettingsTabHost(
     val savedFolders by viewModel.savedFoldersState.collectAsStateWithLifecycle()
     val minDurationSec by viewModel.minTrackDurationSecState.collectAsStateWithLifecycle()
     val scanAllFolders by viewModel.scanAllFoldersState.collectAsStateWithLifecycle()
+    val discoveryBalance by viewModel.discoveryBalanceState.collectAsStateWithLifecycle()
+    val suppressedTracks by viewModel.suppressedTracksState.collectAsStateWithLifecycle()
+    val pauseListeningHistory by viewModel.pauseListeningHistoryState.collectAsStateWithLifecycle()
     SettingsScreen(
         themePrefs = themePrefs,
         audioSettings = audioSettings,
@@ -1363,7 +1369,15 @@ private fun SettingsTabHost(
         onSelectAudioFocusBehavior = viewModel::setAudioFocusBehavior,
         onToggleAcousticEnhance = viewModel::setAcousticEnhanceEnabled,
         scanAllFolders = scanAllFolders,
-        onToggleScanAllFolders = viewModel::setScanAllFoldersEnabled
+        onToggleScanAllFolders = viewModel::setScanAllFoldersEnabled,
+        discoveryBalance = discoveryBalance,
+        onChangeDiscoveryBalance = viewModel::setDiscoveryBalance,
+        suppressedTracks = suppressedTracks,
+        onRestoreSuppressedTrack = viewModel::restoreSuppressedTrack,
+        pauseListeningHistory = pauseListeningHistory,
+        onTogglePauseListeningHistory = viewModel::setPauseListeningHistoryEnabled,
+        onRefreshMixesNow = viewModel::refreshDiscoverMixesFromSettings,
+        onResetListeningHistory = viewModel::resetListeningHistory
     )
 }
 

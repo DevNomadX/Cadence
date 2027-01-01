@@ -211,9 +211,6 @@ class AudioMetadataEnricher(
             }
             if (pending.isEmpty()) return@withContext 0
 
-            val nowMs = System.currentTimeMillis()
-            val localHour = LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
-            val maxPlays = allEntities.maxOfOrNull { it.playCount.coerceAtLeast(0) }?.coerceAtLeast(1) ?: 1
             var enrichedCount = 0
 
             for (batch in pending.chunked(batchSize.coerceAtLeast(1))) {
@@ -257,7 +254,7 @@ class AudioMetadataEnricher(
                         artworkColorArgb = artworkCache.extractDominantColorFromPath(artworkPath)
                     }
 
-                    val (encodedTags, affinity) = withContext(Dispatchers.Default) {
+                    val encodedTags = withContext(Dispatchers.Default) {
                         val updatedDomain = entity.copy(
                             codec = codec,
                             bitrateKbps = bitrateKbps,
@@ -268,14 +265,7 @@ class AudioMetadataEnricher(
                             artworkColorArgb = artworkColorArgb
                         ).toDomain()
                         val tags = LocalMoodAndAffinityEngine.classifyTrackMoods(updatedDomain)
-                        val encoded = SmartMoodTag.encode(tags)
-                        val score = LocalMoodAndAffinityEngine.computeLocalAffinity(
-                            track = updatedDomain.copy(moodTags = SmartMoodTag.decode(encoded)),
-                            nowMs = nowMs,
-                            localHourOfDay = localHour,
-                            maxLibraryPlays = maxPlays
-                        ).score
-                        encoded to score
+                        SmartMoodTag.encode(tags)
                     }
 
                     trackDao.updateEnrichedAudioMetadata(
@@ -287,7 +277,6 @@ class AudioMetadataEnricher(
                         artworkPath = artworkPath,
                         artworkColorArgb = artworkColorArgb,
                         moodTags = encodedTags,
-                        affinityScore = affinity,
                         bpm = bpm
                     )
 

@@ -57,6 +57,12 @@ Grab the latest signed APK directly from GitHub Releases—no app store or accou
   <sub><em>Setup · Home · Now Playing · Discover · Library · Themes — UI preview graphics, actual device screenshots coming soon.</em></sub>
 </p>
 
+> **Screenshot Refresh Needed for `v1.5.1`:** Capture updated device screenshots and drop them into [`docs/screenshots/`](docs/screenshots/README.md) to showcase the latest features:
+> - **Refresh `discover.png`** (replacing `discover.svg`) — show the new **Weekly / Monthly Listening Recap** card alongside For This Moment and Mood Playlists.
+> - **Add `settings-discovery.png`** — **Discovery & Intelligence** settings section (Discovery Balance slider, Suppressed Tracks count, Pause Listening History, Refresh Mixes Now, and Reset Listening History).
+> - **Add `lyrics-blur.png`** — **Lyrics sheet** on Android 12+ displaying the hardware-blurred artwork backdrop behind synchronized lyrics.
+> - **Add `recap-preview.png`** *(optional)* — unified **Listening Recap** preview bottom sheet with Weekly/Monthly stats and **Save Recap Image**.
+
 ---
 
 ## Features
@@ -73,20 +79,27 @@ Grab the latest signed APK directly from GitHub Releases—no app store or accou
 - **Fast local search, sorting & filters** — sort by Title A–Z, Artist, Date Added, Duration, or Most Played, and filter by local mood tags.
 
 ### Personal Discovery (100% On-Device)
-- **Daily Picks** — deterministic daily track selections shaped by your local library and listening history, persisted locally in Room.
-- **For This Moment** — time-of-day routine mixes (such as *Late-Night Wind Down*) tuned to local tempo, energy, and mood signals.
-- **Mood Playlists & Smart Mix** — browse *Late Night*, *Acoustic*, *Soulful*, *Upbeat*, and *Lossless Hi-Fi* mixes, or tune a mix around a seed track.
-- **Listening Insights** — local-only listening stats computed directly from your device library.
+- **Unified offline intelligence (`MusicIntelligenceEngine`)** — single on-device orchestration engine powering Discover feeds, Smart Mixes, Song Radio, Daily Picks, Listening Insights, and Recaps with no cloud services or ML runtimes.
+- **Weekly & Monthly Listening Recap** — view real time-windowed **Last 7 days** and **Last 30 days** recaps directly on the **Discover** page, aligned with Listening Insights on Hi-Fi (`Track.isHiFi`), excluded genres/artists, and window-scoped Hi-Fi %. Tap the card to open the unified in-app preview sheet and export a shareable `1080×1350` PNG to `Pictures/Cadence`.
+- **Daily Picks & Routine Mixes** — deterministic daily picks (Home) and time-of-day mixes (*For This Moment*) shaped by your local library, listening history profile, and *"Less like this"* feedback applied before snapshot locking.
+- **Mood Playlists, Smart Mix & Song Radio** — browse *Late Night*, *Acoustic*, *Soulful*, *Upbeat*, and *Lossless Hi-Fi* mixes, start Song Radio from any track, or tune a Smart Mix around a seed track using the shared `TrackSimilarityScorer`.
+- **Discovery & Intelligence Settings** — full local control from **Settings → Discovery & Intelligence**:
+  - **Discovery Balance:** Persisted slider tuning mixes between *Familiar* favorites and *Fresh* tracks (shared between Settings and the Smart Mix sheet).
+  - **Suppressed Tracks (*"Less like this"*):** Shows the active count of suppressed tracks with a one-tap **Restore** management sheet (30-day decay expiration).
+  - **Pause Listening History:** Stops recording new playback events, play counts, and listening time while keeping resume-playback position checkpoints active.
+  - **Refresh Mixes Now:** Rotates both **Discover** mixes and **Home Daily Picks** immediately.
+  - **Reset Listening History:** Permanently clears `play_events`, total listening time, and per-track playback/affinity counters after confirmation while keeping playlists, favorites, and music files untouched.
 
 ### Audio & Customization
 - **Hi-Res, Lossless & Hi-Fi badges** — automatically identifies lossless formats (`FLAC`, `WAV`, `ALAC`, `AIFF`, `APE`, `DSD`, `PCM`, `WV`, `TTA`), high-resolution audio (`>= 24-bit` or `> 48 kHz`), and high-bitrate (`>= 320 kbps`) files.
 - **Playback tuning** — **Acoustic Enhance** (32-bit float PCM audio sink with dynamics/EQ processing), playback speed control, crossfade duration, sleep timer (`5 min`, `15 min`, `30 min`, or `End of track`), and configurable Audio Focus behavior (`Duck`, `Pause`, or `Mix`).
 - **10 Material 3 Expressive themes** — System dynamic wallpaper colors (Android 12+) plus *Berry Velvet*, *Matcha Grove*, *Cobalt Pulse*, *Citrus Pop*, *Arctic Cyan*, *Peach Blossom*, *Wisteria Mist*, *Spearmint Fizz*, and *Obsidian Mono* across Light, Dark, and Auto modes.
-- **4 custom artwork shapes & low-RAM polish** — choose `Scallop`, `Squircle`, `Clover`, or `Arch`, toggle the Ambient Aura backdrop or wavy scrubber, and enable *Reduce Animations* for smooth performance on 4 GB RAM devices.
+- **4 custom artwork shapes & low-RAM polish** — choose `Scallop`, `Squircle`, `Clover`, or `Arch`, toggle Blur Effects, the Ambient Aura backdrop, or wavy scrubber, and enable *Reduce Animations* / Performance Mode for smooth performance on 4 GB RAM devices.
 
 ### Lyrics
-- **Local `.lrc` synchronization** — automatically loads sidecar `.lrc` files matching your audio tracks with timed line highlighting.
-- **Embedded lyrics tags** — reads embedded lyrics directly from audio files (ID3v2 `USLT`, Vorbis `LYRICS`/`UNSYNCEDLYRICS`, and MP4 `©lyr`).
+- **Local `.lrc` / `.elrc` synchronization** — automatically loads sidecar lyrics files matching your audio tracks with timed line and word highlighting.
+- **Embedded lyrics tags** — reads embedded lyrics directly from audio files (ID3v2 `USLT`/`SYLT`, Vorbis `LYRICS`/`UNSYNCEDLYRICS`, and MP4 `©lyr`).
+- **Blurred artwork backdrop** — renders hardware `Modifier.blur` (`RenderEffect`, `32.dp`) track artwork behind the Lyrics sheet on Android 12+ with a theme-aware readability scrim, gracefully falling back to translucent tinted surfaces on Android 7–11 and disabling blur completely in Performance Mode.
 
 ---
 
@@ -146,7 +159,7 @@ Output: `app/build/outputs/apk/release/app-release.apk`
 
 | | |
 | --- | --- |
-| **Version** | `1.5.0` |
+| **Version** | `1.5.1` |
 | **Minimum Android** | Android 7.0 Nougat (API 24) |
 | **Target / Compile SDK** | Android API 36 |
 | **Language & UI** | Kotlin, Jetpack Compose, Material 3 |

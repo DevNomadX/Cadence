@@ -513,7 +513,7 @@ class DailyPicksAndRoutineMixTest {
         assertEquals(false, smartFlow.value.seedFromCurrent)
         composeRule.onNodeWithTag("smart_inherited_energy_badge").assertDoesNotExist()
 
-        // Reset clears mood, energy, balance, and restores seedFromCurrent
+        // Reset clears mood and energy, restores seedFromCurrent, and preserves Settings discoveryBalance
         smartFlow.value = smartFlow.value.copy(energyFilter = "high", discoveryBalance = 0.8f)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("smart_reset_tune_button").performClick()
@@ -521,7 +521,7 @@ class DailyPicksAndRoutineMixTest {
         assertTrue(resetCalled)
         assertEquals(null, smartFlow.value.energyFilter)
         assertEquals(null, smartFlow.value.selectedMood)
-        assertEquals(0.5f, smartFlow.value.discoveryBalance, 0.001f)
+        assertEquals(0.8f, smartFlow.value.discoveryBalance, 0.001f)
         assertEquals(true, smartFlow.value.seedFromCurrent)
     }
 }

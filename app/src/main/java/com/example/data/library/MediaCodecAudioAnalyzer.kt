@@ -134,7 +134,7 @@ class MediaCodecAudioAnalyzer(
             throw ce
         } catch (se: SecurityException) {
             throw se
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         } finally {
             runCatching { codec?.stop() }
@@ -178,9 +178,13 @@ class MediaCodecAudioAnalyzer(
             return true
         }
         val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
-        codec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, 0)
-        extractor.advance()
-        return durationUs > 0L && ptsUs > windowEndUs + SEEK_GUARD_US
+        val reachedWindowEnd = durationUs > 0L && ptsUs > windowEndUs + SEEK_GUARD_US
+        val flags = if (reachedWindowEnd) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
+        codec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, flags)
+        if (!reachedWindowEnd) {
+            extractor.advance()
+        }
+        return reachedWindowEnd
     }
 
     private fun drainOutputBuffer(

@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -108,7 +109,9 @@ import com.example.ui.components.QueueSheetContent
 import com.example.ui.components.SwipeableHeroArtwork
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.BlurRenderMode
 import com.example.ui.components.LocalBlurEffectsEnabled
+import com.example.ui.components.LyricsBlurredArtworkBackdrop
 import com.example.ui.components.WavyExpressiveSlider
 import com.example.ui.components.rememberBlurredSheetContainerColor
 import com.example.ui.components.resolveBlurRenderMode
@@ -530,23 +533,68 @@ fun NowPlayingScreen(
         val isLyricsSheetExpanded by remember(lyricsSheetState) {
             derivedStateOf { lyricsSheetState.currentValue == SheetValue.Expanded }
         }
+        val blurEnabled = LocalBlurEffectsEnabled.current
+        val performanceMode = LocalPerformanceMode.current
+        val blurMode = resolveBlurRenderMode(blurEnabled = blurEnabled, performanceMode = performanceMode)
+        val sheetBaseColor = MaterialTheme.colorScheme.surfaceContainerLow
+
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
             sheetState = lyricsSheetState,
-            containerColor = rememberBlurredSheetContainerColor(),
-            shape = CadenceShapes.sheetTop
+            containerColor = if (blurMode == BlurRenderMode.NONE) sheetBaseColor else Color.Transparent,
+            shape = CadenceShapes.sheetTop,
+            dragHandle = null
         ) {
-            LyricsSheetContent(
-                track = currentTrack,
-                lyricsState = lyricsState,
-                progressFlow = progressFlow,
-                onSeekToMs = onSeekToMs,
-                isPlaying = uiState.isPlaying,
-                playbackSpeed = uiState.playbackSpeed,
-                isSheetExpanded = isLyricsSheetExpanded,
-                onVisibilityChanged = onLyricsVisibilityChanged,
-                onQueryLivePositionMs = onQueryLivePositionMs
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CadenceShapes.sheetTop)
+                    .then(
+                        if (blurMode == BlurRenderMode.NONE) {
+                            Modifier.background(sheetBaseColor)
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                LyricsBlurredArtworkBackdrop(
+                    artworkUri = currentTrack.artworkPath,
+                    blurEnabled = blurEnabled,
+                    modifier = Modifier.matchParentSize()
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                        alpha = if (blurMode == BlurRenderMode.NONE) 0.40f else 0.54f
+                                    )
+                                )
+                                .testTag("lyrics_sheet_drag_handle")
+                        )
+                    }
+                    LyricsSheetContent(
+                        track = currentTrack,
+                        lyricsState = lyricsState,
+                        progressFlow = progressFlow,
+                        onSeekToMs = onSeekToMs,
+                        isPlaying = uiState.isPlaying,
+                        playbackSpeed = uiState.playbackSpeed,
+                        isSheetExpanded = isLyricsSheetExpanded,
+                        onVisibilityChanged = onLyricsVisibilityChanged,
+                        onQueryLivePositionMs = onQueryLivePositionMs
+                    )
+                }
+            }
         }
     }
 

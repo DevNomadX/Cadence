@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.zip.CRC32
@@ -64,6 +65,7 @@ object OfflineLyricsLoader {
         val uriString: String,
         val fileSizeBytes: Long,
         val dateAdded: Long,
+        val sourceFingerprint: String,
         val media3Revision: Long
     )
 
@@ -133,14 +135,16 @@ object OfflineLyricsLoader {
     fun peekCachedLyrics(track: Track): TrackLyrics? {
         val uriString = track.localUriString?.takeIf { it.isNotBlank() }.orEmpty()
         val media3Rev = synchronized(media3Lock) { media3FallbackMap[track.id]?.revision ?: 0L }
-        val fastKey = FastCacheKey(
-            trackId = track.id,
-            uriString = uriString,
-            fileSizeBytes = track.fileSizeBytes,
-            dateAdded = track.dateAdded,
-            media3Revision = media3Rev
-        )
         return synchronized(cacheLock) {
+            val activeFp = activeFingerprintByTrack[track.id] ?: return@synchronized null
+            val fastKey = FastCacheKey(
+                trackId = track.id,
+                uriString = uriString,
+                fileSizeBytes = track.fileSizeBytes,
+                dateAdded = track.dateAdded,
+                sourceFingerprint = activeFp,
+                media3Revision = media3Rev
+            )
             fastMemoryCache.get(fastKey)?.lyrics
         }
     }
@@ -278,6 +282,7 @@ object OfflineLyricsLoader {
             uriString = key.uriString,
             fileSizeBytes = key.fileSizeBytes,
             dateAdded = key.dateAdded,
+            sourceFingerprint = key.sourceFingerprint,
             media3Revision = key.media3Revision
         )
         synchronized(cacheLock) {
@@ -451,20 +456,28 @@ object OfflineLyricsLoader {
             if (parent != null) {
                 for ((ext, originLabel) in extensions) {
                     val candidate = File(parent, "${audioFile.nameWithoutExtension}$ext")
-                    if (candidate.isFile && candidate.canRead() && candidate.length() in 1L..MAX_SIDECAR_BYTES) {
-                        val bytes = runCatching { candidate.readBytes() }.getOrNull()
-                        val text = bytes?.let { decodeTextWithBom(it) }?.trim()
-                        if (bytes != null && !text.isNullOrEmpty()) {
-                            return SidecarReadResult(
-                                text = text,
-                                originLabel = originLabel,
-                                fingerprint = computeSidecarFingerprint(
+                    if (candidate.isFile && candidate.canRead()) {
+                        val beforeLen = candidate.length()
+                        val beforeMod = candidate.lastModified()
+                        if (beforeLen in 1L..MAX_SIDECAR_BYTES) {
+                            val bytes = runCatching {
+                                FileInputStream(candidate).use { stream ->
+                                    readBoundedBytes(stream, MAX_SIDECAR_BYTES + 1)
+                                }
+                            }.getOrNull()?.takeIf { it.size in 1..MAX_SIDECAR_BYTES }
+                            val text = bytes?.let { decodeTextWithBom(it) }?.trim()
+                            if (bytes != null && !text.isNullOrEmpty()) {
+                                return SidecarReadResult(
+                                    text = text,
                                     originLabel = originLabel,
-                                    length = candidate.length(),
-                                    lastModified = candidate.lastModified(),
-                                    bytes = bytes
+                                    fingerprint = computeSidecarFingerprint(
+                                        originLabel = originLabel,
+                                        length = bytes.size.toLong(),
+                                        lastModified = candidate.lastModified().takeIf { it > 0L } ?: beforeMod,
+                                        bytes = bytes
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }

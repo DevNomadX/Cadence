@@ -198,6 +198,9 @@ object TrackIntelligenceCache {
         h = mix(h, t.brightness.toRawBits().toLong())
         h = mix(h, t.genre.hashCode().toLong())
         h = mix(h, t.title.hashCode().toLong())
+        h = mix(h, t.artist.trim().lowercase().hashCode().toLong())
+        h = mix(h, t.album.trim().lowercase().hashCode().toLong())
+        h = mix(h, t.folderName.trim().lowercase().hashCode().toLong())
         h = mix(h, t.artworkColorArgb.toLong())
         h = mix(h, t.bitrateKbps.toLong())
         h = mix(h, t.sampleRateHz.toLong())
@@ -443,7 +446,8 @@ object RoutineMixCurator {
         engine: MusicIntelligenceEngine = MusicIntelligenceEngine(),
         signals: List<PlaybackSignal> = emptyList(),
         shuffleNonce: Int = 0,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): StableList<RoutineMix> {
         val clean = libraryTracks
             .filter { it.id.isNotBlank() }
@@ -459,7 +463,8 @@ object RoutineMixCurator {
             dayOfWeek = dayOfWeek,
             maxTracksPerMix = maxTracksPerMix.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
             shuffleNonce = shuffleNonce,
-            historyProfile = historyProfile
+            historyProfile = historyProfile,
+            feedbackPenalties = feedbackPenalties
         )
     }
 }

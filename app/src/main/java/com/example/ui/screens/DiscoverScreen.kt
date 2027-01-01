@@ -65,6 +65,7 @@ import com.example.data.Track
 import com.example.data.intelligence.DiscoverCategory
 import com.example.data.intelligence.DiscoverSection
 import com.example.data.intelligence.DiscoverTuneConfig
+import com.example.data.recap.RecapPeriod
 import com.example.data.toStableMap
 import com.example.ui.components.AudioPulseBars
 import com.example.ui.components.DiscoverLoadingPlaceholder
@@ -112,6 +113,8 @@ fun DiscoverScreen(
     onGenerateTunedSmartPlaylist: ((String?, Boolean, String?, Float) -> Unit)? = null,
     onOpenSearch: () -> Unit = {},
     onSaveRecapImage: (() -> Unit)? = null,
+    onSaveRecapForPeriod: ((RecapPeriod) -> Unit)? = null,
+    isSavingRecap: Boolean = false,
     onStartRadio: ((Track) -> Unit)? = null,
     onLessLikeThis: ((Track) -> Unit)? = null,
     onPlayNext: ((Track) -> Unit)? = null,
@@ -121,6 +124,8 @@ fun DiscoverScreen(
 ) {
     var showSmartMixSheet by remember { mutableStateOf(false) }
     var showInsightsSheet by remember { mutableStateOf(false) }
+    var showRecapPreviewSheet by remember { mutableStateOf(false) }
+    var selectedRecapPeriod by remember { mutableStateOf(RecapPeriod.WEEKLY) }
     var activeTrackForMenu by remember { mutableStateOf<Track?>(null) }
     var trackForDetails by remember { mutableStateOf<Track?>(null) }
 
@@ -258,13 +263,31 @@ fun DiscoverScreen(
                     }
                 }
 
-                // Section 5: Listening Insights (2×2 Real-Data Bento Grid)
-                if (uiState.insights.totalTrackCount > 0) {
+                // Section 4: Listening Recap (Weekly / Monthly) + Listening Insights (2×2 Real-Data Bento Grid)
+                if (uiState.allTracks.isNotEmpty() || uiState.insights.totalTrackCount > 0) {
                     item(key = "discover_listening_insights", contentType = "discover_insights") {
-                        DiscoverListeningInsightsSection(
-                            insights = uiState.insights,
-                            onExpandInsights = { showInsightsSheet = true }
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(CadenceSpacing.sectionGap)
+                        ) {
+                            if (uiState.allTracks.isNotEmpty()) {
+                                DiscoverRecapHighlightCard(
+                                    selectedPeriod = selectedRecapPeriod,
+                                    weeklyRecap = uiState.weeklyRecap,
+                                    monthlyRecap = uiState.monthlyRecap,
+                                    allTracks = uiState.allTracks,
+                                    artworkShape = artworkShape,
+                                    onSelectPeriod = { selectedRecapPeriod = it },
+                                    onOpenPreview = { showRecapPreviewSheet = true }
+                                )
+                            }
+                            if (uiState.insights.totalTrackCount > 0) {
+                                DiscoverListeningInsightsSection(
+                                    insights = uiState.insights,
+                                    onExpandInsights = { showInsightsSheet = true }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -366,9 +389,37 @@ fun DiscoverScreen(
         ) {
             ListeningInsightsDetailSheetContent(
                 insights = uiState.insights,
-                onSaveRecapImage = onSaveRecapImage
+                onSaveRecapImage = if (onSaveRecapForPeriod != null || onSaveRecapImage != null) {
+                    {
+                        showInsightsSheet = false
+                        selectedRecapPeriod = RecapPeriod.MONTHLY
+                        showRecapPreviewSheet = true
+                    }
+                } else {
+                    null
+                }
             )
         }
+    }
+
+    if (showRecapPreviewSheet) {
+        ListeningRecapPreviewSheet(
+            selectedPeriod = selectedRecapPeriod,
+            weeklyRecap = uiState.weeklyRecap,
+            monthlyRecap = uiState.monthlyRecap,
+            allTracks = uiState.allTracks,
+            artworkShape = artworkShape,
+            isSaving = isSavingRecap,
+            onSelectPeriod = { selectedRecapPeriod = it },
+            onSaveRecapImage = { period ->
+                if (onSaveRecapForPeriod != null) {
+                    onSaveRecapForPeriod(period)
+                } else {
+                    onSaveRecapImage?.invoke()
+                }
+            },
+            onDismiss = { showRecapPreviewSheet = false }
+        )
     }
 
     if (showSmartMixSheet) {
@@ -408,6 +459,13 @@ fun DiscoverScreen(
                     )
                 },
                 onChangeDiscoveryBalance = { balance ->
+                    onUpdateTuneConfig(
+                        DiscoverTuneConfig(
+                            selectedMood = smartState.selectedMood,
+                            energyFilter = smartState.energyFilter,
+                            discoveryBalance = balance
+                        )
+                    )
                     triggerTunedGeneration(
                         smartState.selectedMood,
                         smartState.seedFromCurrent,
@@ -417,7 +475,7 @@ fun DiscoverScreen(
                 },
                 onResetTune = {
                     onResetTuneConfig()
-                    triggerTunedGeneration(null, true, null, 0.5f)
+                    triggerTunedGeneration(null, true, null, smartState.discoveryBalance)
                 },
                 onClearEnergy = {
                     triggerTunedGeneration(

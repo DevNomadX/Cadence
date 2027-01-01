@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -207,12 +208,22 @@ class ReleaseBugFixesRegressionTest {
         val matchesWidget = receivers.any {
             it.activityInfo.name == CadencePlayerWidgetProvider::class.java.name
         }
-        assertFalse("Exported widget receiver must not advertise internal playback actions", matchesWidget)
+        assertFalse("Exported widget provider must not advertise internal playback actions", matchesWidget)
 
-        val explicitIntent = Intent(context, CadencePlayerWidgetProvider::class.java).apply {
+        val actionReceiverName = com.example.widget.CadenceWidgetActionReceiver::class.java.name
+        val matchesActionReceiverImplicit = receivers.any {
+            it.activityInfo.name == actionReceiverName
+        }
+        assertFalse("Action receiver must not advertise implicit playback actions", matchesActionReceiverImplicit)
+
+        val explicitIntent = Intent(context, com.example.widget.CadenceWidgetActionReceiver::class.java).apply {
             action = CadencePlayerWidgetProvider.ACTION_TOGGLE_PLAY_PAUSE
         }
         val explicitMatches = context.packageManager.queryBroadcastReceivers(explicitIntent, PackageManager.MATCH_ALL)
-        assertTrue(explicitMatches.any { it.activityInfo.name == CadencePlayerWidgetProvider::class.java.name })
+        val actionReceiverInfo = explicitMatches.firstOrNull {
+            it.activityInfo.name == actionReceiverName
+        }?.activityInfo
+        assertNotNull("Dedicated action receiver must resolve explicit intents", actionReceiverInfo)
+        assertFalse("Dedicated action receiver must be non-exported", actionReceiverInfo!!.exported)
     }
 }

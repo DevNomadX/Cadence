@@ -37,7 +37,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -45,9 +47,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -124,6 +128,14 @@ fun SettingsScreen(
     onToggleAcousticEnhance: (Boolean) -> Unit = {},
     scanAllFolders: Boolean = false,
     onToggleScanAllFolders: (Boolean) -> Unit = {},
+    discoveryBalance: Float = 0.5f,
+    onChangeDiscoveryBalance: (Float) -> Unit = {},
+    suppressedTracks: StableList<Track> = StableList(),
+    onRestoreSuppressedTrack: (String) -> Unit = {},
+    pauseListeningHistory: Boolean = false,
+    onTogglePauseListeningHistory: (Boolean) -> Unit = {},
+    onRefreshMixesNow: () -> Unit = {},
+    onResetListeningHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAppearanceScreen by rememberSaveable { mutableStateOf(false) }
@@ -133,6 +145,8 @@ fun SettingsScreen(
     var showCrossfadeSheet by remember { mutableStateOf(false) }
     var showAudioFocusSheet by remember { mutableStateOf(false) }
     var showFoldersSheet by remember { mutableStateOf(false) }
+    var showSuppressedSheet by remember { mutableStateOf(false) }
+    var showResetHistoryDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val versionName = remember(context) { resolveAppVersionName(context) }
@@ -222,6 +236,13 @@ fun SettingsScreen(
     val showShortClips = matches("filter", "short", "audio clips", "ringtones", "duration", "library")
     val showLibraryCard = showScannedFolders || showAllFolders || showFolderActions || showShortClips
 
+    val showDiscoveryBalance = matches("discovery", "intelligence", "balance", "familiar", "fresh", "recommendations", "mix")
+    val showSuppressedTracks = matches("suppressed", "less like this", "hidden", "restore", "discovery", "intelligence")
+    val showPauseHistory = matches("pause", "listening history", "tracking", "recap", "play events", "privacy", "discovery", "intelligence")
+    val showRefreshMixes = matches("refresh", "mixes", "rotate", "daily picks", "discover", "intelligence")
+    val showResetHistory = matches("reset", "clear", "listening history", "play events", "delete", "discovery", "intelligence")
+    val showDiscoveryCard = showDiscoveryBalance || showSuppressedTracks || showPauseHistory || showRefreshMixes || showResetHistory
+
     val showReduceAnim = matches("reduce animations", "performance", "smoother", "low ram", "interface")
     val showWavy = matches("wavy", "scrubber", "waveform", "slider", "interface")
     val showAmbient = matches("ambient", "aura", "backdrop", "halo", "glow", "interface")
@@ -233,7 +254,7 @@ fun SettingsScreen(
     )
 
     val hasAnyResults = showAppearanceCard || showAudioCard || showLibraryCard ||
-        showInterfaceCard || showAboutRow
+        showDiscoveryCard || showInterfaceCard || showAboutRow
 
     val modeDisplayLabel = when (themePrefs.appearanceMode) {
         AppearanceMode.SYSTEM -> stringResource(R.string.appearance_system)
@@ -654,6 +675,157 @@ fun SettingsScreen(
                     }
                 }
 
+                // --- 3.5 Discovery & Intelligence (Bento Card) ---
+                if (showDiscoveryCard) {
+                    item(key = "bento_discovery", contentType = "settings_card") {
+                        val suppressedSubtitle = when (suppressedTracks.size) {
+                            0 -> stringResource(R.string.settings_suppressed_empty)
+                            1 -> stringResource(R.string.settings_suppressed_count_singular)
+                            else -> stringResource(R.string.settings_suppressed_count_plural, suppressedTracks.size)
+                        }
+                        val balanceLabel = when {
+                            discoveryBalance <= 0.35f -> stringResource(R.string.smart_balance_familiar)
+                            discoveryBalance >= 0.65f -> stringResource(R.string.smart_balance_fresh)
+                            else -> stringResource(R.string.smart_balance_balanced)
+                        }
+                        BentoCategorySection(
+                            title = stringResource(R.string.settings_section_discovery),
+                            icon = CadenceIcons.AutoAwesome,
+                            headerTag = "settings_category_discovery",
+                            cardColor = cardColor
+                        ) {
+                            var renderedBefore = false
+
+                            if (showDiscoveryBalance) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp)
+                                        .testTag("settings_discovery_balance_row"),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        RowIconBadge(icon = CadenceIcons.Tune)
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_discovery_balance_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.settings_discovery_balance_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = balanceLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    .testTag("settings_discovery_balance_value")
+                                            )
+                                        }
+                                    }
+                                    Slider(
+                                        value = discoveryBalance.coerceIn(0f, 1f),
+                                        onValueChange = { raw ->
+                                            val snapped = (raw * 20f).toInt() / 20f
+                                            onChangeDiscoveryBalance(snapped.coerceIn(0f, 1f))
+                                        },
+                                        valueRange = 0f..1f,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_discovery_balance_slider")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.smart_balance_familiar),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.smart_balance_fresh),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                renderedBefore = true
+                            }
+
+                            if (showSuppressedTracks) {
+                                if (renderedBefore) SettingsDivider(dividerColor)
+                                BentoNavigationRow(
+                                    icon = CadenceIcons.History,
+                                    title = stringResource(R.string.settings_suppressed_title),
+                                    subtitle = suppressedSubtitle,
+                                    onClick = { showSuppressedSheet = true },
+                                    testTag = "settings_suppressed_tracks_row"
+                                )
+                                renderedBefore = true
+                            }
+
+                            if (showPauseHistory) {
+                                if (renderedBefore) SettingsDivider(dividerColor)
+                                BentoToggleRow(
+                                    icon = CadenceIcons.Schedule,
+                                    title = stringResource(R.string.settings_pause_history_title),
+                                    description = stringResource(R.string.settings_pause_history_desc),
+                                    checked = pauseListeningHistory,
+                                    onCheckedChange = onTogglePauseListeningHistory,
+                                    testTag = "toggle_pause_listening_history"
+                                )
+                                renderedBefore = true
+                            }
+
+                            if (showRefreshMixes) {
+                                if (renderedBefore) SettingsDivider(dividerColor)
+                                BentoActionRow(
+                                    icon = Icons.Rounded.Refresh,
+                                    title = stringResource(R.string.settings_refresh_mixes_title),
+                                    description = stringResource(R.string.settings_refresh_mixes_desc),
+                                    isDestructive = false,
+                                    onClick = onRefreshMixesNow,
+                                    testTag = "settings_refresh_mixes_row"
+                                )
+                                renderedBefore = true
+                            }
+
+                            if (showResetHistory) {
+                                if (renderedBefore) SettingsDivider(dividerColor)
+                                BentoActionRow(
+                                    icon = CadenceIcons.DeleteSweep,
+                                    title = stringResource(R.string.settings_reset_history_title),
+                                    description = stringResource(R.string.settings_reset_history_desc),
+                                    isDestructive = true,
+                                    onClick = { showResetHistoryDialog = true },
+                                    testTag = "settings_reset_history_row"
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // --- 4. Interface & Performance (Bento Card) ---
                 if (showInterfaceCard) {
                     item(key = "bento_interface", contentType = "settings_card") {
@@ -751,6 +923,59 @@ fun SettingsScreen(
             onAddFolder = onAddFolder,
             onRemoveFolder = onRemoveFolder,
             onDismiss = { showFoldersSheet = false }
+        )
+    }
+
+    if (showSuppressedSheet) {
+        SuppressedTracksSheet(
+            suppressedTracks = suppressedTracks,
+            onRestoreTrack = onRestoreSuppressedTrack,
+            onDismiss = { showSuppressedSheet = false }
+        )
+    }
+
+    if (showResetHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetHistoryDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_reset_history_dialog_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_reset_history_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetHistoryDialog = false
+                        onResetListeningHistory()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.error,
+                        contentColor = colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("confirm_reset_history_button")
+                ) {
+                    Text(text = stringResource(R.string.settings_reset_history_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetHistoryDialog = false },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("reset_history_dialog")
         )
     }
 }
@@ -1411,6 +1636,70 @@ private fun ShortClipPill(
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+@Composable
+private fun BentoActionRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    isDestructive: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val iconTint = if (isDestructive) colorScheme.error else colorScheme.primary
+    val iconBg = if (isDestructive) colorScheme.errorContainer.copy(alpha = 0.72f) else colorScheme.surfaceContainerHigh
+    val titleColor = if (isDestructive) colorScheme.error else colorScheme.onSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = iconBg,
+            contentColor = iconTint,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = if (isDestructive) colorScheme.error.copy(alpha = 0.75f) else colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

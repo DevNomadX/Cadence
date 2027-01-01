@@ -294,14 +294,14 @@ object FolderScopeMatcher {
                 if (relPrefix.isEmpty()) {
                     parts += "${MediaStore.Audio.Media.RELATIVE_PATH} IS NOT NULL"
                 } else {
-                    parts += "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?"
-                    args += "$relPrefix%"
+                    parts += "${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? ESCAPE '\\'"
+                    args += "${escapeSqlLikePattern(relPrefix)}%"
                 }
             }
             if (absBoundary != null) {
                 @Suppress("DEPRECATION")
-                parts += "${MediaStore.Audio.Media.DATA} LIKE ?"
-                args += "$absBoundary%"
+                parts += "${MediaStore.Audio.Media.DATA} LIKE ? ESCAPE '\\'"
+                args += "${escapeSqlLikePattern(absBoundary)}%"
             }
             if (parts.isNotEmpty()) {
                 folderPredicates += parts.joinToString(separator = " OR ", prefix = "(", postfix = ")")
@@ -317,6 +317,12 @@ object FolderScopeMatcher {
         val fullSelection = "$baseClause AND (${folderPredicates.joinToString(" OR ")})"
         return fullSelection to args.toTypedArray()
     }
+
+    internal fun escapeSqlLikePattern(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
 
     private fun matchesFolder(
         folder: NormalizedSelectedFolder,

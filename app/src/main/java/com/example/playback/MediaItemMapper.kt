@@ -10,6 +10,7 @@ import androidx.media3.common.MediaMetadata
 import com.example.data.Track
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 
 /**
  * Maps domain Track objects into Media3 MediaItems with full metadata and artwork
@@ -39,7 +40,9 @@ class MediaItemMapper(
     }
 
     private fun resolvePlayableUri(track: Track): Uri? =
-        track.localUriString?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+        track.localUriString?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()
+        }
 
     private fun applyArtwork(builder: MediaMetadata.Builder, track: Track) {
         track.artworkResId?.let { resId ->
@@ -54,12 +57,13 @@ class MediaItemMapper(
 
         val path = track.artworkPath ?: return
         if (path.startsWith("content://")) {
-            builder.setArtworkUri(Uri.parse(path))
+            val contentUri = runCatching { Uri.parse(path) }.getOrNull() ?: return
+            builder.setArtworkUri(contentUri)
             return
         }
 
         val file = if (path.startsWith("file://")) {
-            Uri.parse(path).path?.let { File(it) }
+            runCatching { Uri.parse(path).path }.getOrNull()?.let { File(it) }
         } else {
             File(path)
         }
@@ -67,7 +71,7 @@ class MediaItemMapper(
         if (file == null || !file.exists() || file.length() <= 0L) return
 
         val bytes = if (file.length() <= MAX_INLINE_ARTWORK_BYTES) {
-            runCatching { file.readBytes() }.getOrNull()
+            readBoundedArtworkBytes(file, MAX_INLINE_ARTWORK_BYTES.toInt())
         } else {
             downscaleToBinderSafeJpeg(file)
         }
@@ -76,6 +80,22 @@ class MediaItemMapper(
             builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
     }
+
+    private fun readBoundedArtworkBytes(file: File, maxBytes: Int): ByteArray? = runCatching {
+        FileInputStream(file).use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var remaining = maxBytes + 1
+            while (remaining > 0) {
+                val read = stream.read(buf, 0, minOf(buf.size, remaining))
+                if (read <= 0) break
+                out.write(buf, 0, read)
+                remaining -= read
+            }
+            val result = out.toByteArray()
+            if (result.size > maxBytes) null else result
+        }
+    }.getOrNull()
 
     private fun downscaleToBinderSafeJpeg(file: File): ByteArray? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

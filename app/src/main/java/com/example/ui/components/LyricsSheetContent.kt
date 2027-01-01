@@ -189,13 +189,15 @@ private fun LyricsHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(40.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -211,7 +213,7 @@ private fun LyricsHeader(
                 text = track.title,
                 style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -221,23 +223,24 @@ private fun LyricsHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-        if (sourceLabel.isNotBlank()) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier
-                    .semantics(mergeDescendants = true) {}
-                    .testTag("lyrics_source_badge")
-            ) {
-                Text(
-                    text = sourceLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+            if (sourceLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .semantics(mergeDescendants = true) {}
+                        .testTag("lyrics_source_badge")
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
     }

@@ -87,11 +87,6 @@ class CadencePlayerWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_TOGGLE_PLAY_PAUSE,
-            ACTION_NEXT,
-            ACTION_PREVIOUS -> forwardActionToService(context, intent.action!!)
-        }
     }
 
     internal data class WidgetSnapshot(
@@ -341,7 +336,7 @@ class CadencePlayerWidgetProvider : AppWidgetProvider() {
             action: String,
             requestCode: Int
         ): PendingIntent {
-            val intent = Intent(context, CadencePlayerWidgetProvider::class.java).apply {
+            val intent = Intent(context, CadenceWidgetActionReceiver::class.java).apply {
                 this.action = action
             }
             return PendingIntent.getBroadcast(
@@ -352,7 +347,7 @@ class CadencePlayerWidgetProvider : AppWidgetProvider() {
             )
         }
 
-        private fun forwardActionToService(context: Context, action: String) {
+        internal fun forwardActionToService(context: Context, action: String) {
             val serviceIntent = Intent(context, CadencePlaybackService::class.java).apply {
                 this.action = action
             }

@@ -137,6 +137,8 @@ class PreferencesRepository(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val SCAN_ALL_FOLDERS = booleanPreferencesKey("scan_all_folders_enabled")
         val DISCOVER_REFRESH_NONCE = intPreferencesKey("discover_refresh_nonce")
+        val DISCOVERY_BALANCE = floatPreferencesKey("discovery_balance")
+        val PAUSE_LISTENING_HISTORY = booleanPreferencesKey("pause_listening_history")
         val TOTAL_LISTENING_MS = longPreferencesKey("total_listening_ms")
     }
 
@@ -302,6 +304,63 @@ class PreferencesRepository(private val context: Context) {
         context.cadenceDataStore.edit { it[Keys.DISCOVER_REFRESH_NONCE] = safeNonce }
     }
 
+    val discoveryBalanceFlow: Flow<Float> = safeDataFlow.map { prefs ->
+        val raw = prefs.safeGet(Keys.DISCOVERY_BALANCE)
+        val sync = runCatching {
+            syncThemePrefs.getFloat(SYNC_KEY_DISCOVERY_BALANCE, DEFAULT_DISCOVERY_BALANCE)
+        }.getOrDefault(DEFAULT_DISCOVERY_BALANCE)
+        val resolved = (raw ?: sync).let { if (it.isFinite()) it.coerceIn(0f, 1f) else DEFAULT_DISCOVERY_BALANCE }
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_DISCOVERY_BALANCE)) {
+            syncThemePrefs.edit()
+                .putFloat(SYNC_KEY_DISCOVERY_BALANCE, resolved)
+                .apply()
+        }
+        resolved
+    }.distinctUntilChanged()
+
+    suspend fun setDiscoveryBalance(balance: Float) {
+        val safeBalance = if (balance.isFinite()) balance.coerceIn(0f, 1f) else DEFAULT_DISCOVERY_BALANCE
+        syncThemePrefs.edit()
+            .putFloat(SYNC_KEY_DISCOVERY_BALANCE, safeBalance)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.DISCOVERY_BALANCE] = safeBalance }
+    }
+
+    val pauseListeningHistoryFlow: Flow<Boolean> = safeDataFlow.map { prefs ->
+        val raw = prefs.safeGet(Keys.PAUSE_LISTENING_HISTORY)
+        val sync = runCatching {
+            syncThemePrefs.getBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, false)
+        }.getOrDefault(false)
+        val resolved = raw ?: sync
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_PAUSE_LISTENING_HISTORY)) {
+            syncThemePrefs.edit()
+                .putBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, resolved)
+                .apply()
+        }
+        resolved
+    }.distinctUntilChanged()
+
+    suspend fun isPauseListeningHistoryEnabled(): Boolean {
+        val raw = safeDataFlow.first().safeGet(Keys.PAUSE_LISTENING_HISTORY)
+        val sync = runCatching {
+            syncThemePrefs.getBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, false)
+        }.getOrDefault(false)
+        val resolved = raw ?: sync
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_PAUSE_LISTENING_HISTORY)) {
+            syncThemePrefs.edit()
+                .putBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, resolved)
+                .apply()
+        }
+        return resolved
+    }
+
+    suspend fun setPauseListeningHistoryEnabled(paused: Boolean) {
+        syncThemePrefs.edit()
+            .putBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, paused)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.PAUSE_LISTENING_HISTORY] = paused }
+    }
+
     val totalListeningMsFlow: Flow<Long> = safeDataFlow
         .map { prefs -> (prefs.safeGet(Keys.TOTAL_LISTENING_MS) ?: 0L).coerceAtLeast(0L) }
         .distinctUntilChanged()
@@ -314,6 +373,12 @@ class PreferencesRepository(private val context: Context) {
         context.cadenceDataStore.edit { prefs ->
             val current = (prefs[Keys.TOTAL_LISTENING_MS] ?: 0L).coerceAtLeast(0L)
             prefs[Keys.TOTAL_LISTENING_MS] = current + deltaMs
+        }
+    }
+
+    suspend fun resetListeningTimeMs() {
+        context.cadenceDataStore.edit { prefs ->
+            prefs[Keys.TOTAL_LISTENING_MS] = 0L
         }
     }
 
@@ -416,7 +481,8 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPlaybackSpeed(speed: Float) {
-        context.cadenceDataStore.edit { it[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+        val safeSpeed = if (!speed.isFinite()) 1.0f else speed.coerceIn(0.5f, 2.0f)
+        context.cadenceDataStore.edit { it[Keys.PLAYBACK_SPEED] = safeSpeed }
     }
 
     suspend fun setSortOrder(order: LibrarySortOrder) {
@@ -441,6 +507,7 @@ class PreferencesRepository(private val context: Context) {
 
     companion object {
         const val DEFAULT_MIN_TRACK_DURATION_SEC = 60
+        const val DEFAULT_DISCOVERY_BALANCE = 0.5f
         const val SYNC_THEME_PREFS_NAME = "cadence_theme_sync_prefs"
         internal const val SYNC_KEY_PALETTE = "expressive_palette"
         internal const val SYNC_KEY_APPEARANCE = "appearance_mode"
@@ -453,6 +520,8 @@ class PreferencesRepository(private val context: Context) {
         internal const val SYNC_KEY_BLUR_EFFECTS = "blur_effects_enabled"
         internal const val SYNC_KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         internal const val SYNC_KEY_DISCOVER_REFRESH_NONCE = "discover_refresh_nonce"
+        internal const val SYNC_KEY_DISCOVERY_BALANCE = "discovery_balance"
+        internal const val SYNC_KEY_PAUSE_LISTENING_HISTORY = "pause_listening_history"
 
         fun readStartupDiscoverRefreshNonce(context: Context): Int = runCatching {
             val prefs = context.applicationContext.getSharedPreferences(
@@ -461,6 +530,23 @@ class PreferencesRepository(private val context: Context) {
             )
             prefs.getInt(SYNC_KEY_DISCOVER_REFRESH_NONCE, 0).coerceAtLeast(0)
         }.getOrDefault(0)
+
+        fun readStartupDiscoveryBalance(context: Context): Float = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val value = prefs.getFloat(SYNC_KEY_DISCOVERY_BALANCE, DEFAULT_DISCOVERY_BALANCE)
+            if (value.isFinite()) value.coerceIn(0f, 1f) else DEFAULT_DISCOVERY_BALANCE
+        }.getOrDefault(DEFAULT_DISCOVERY_BALANCE)
+
+        fun readStartupPauseListeningHistory(context: Context): Boolean = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, false)
+        }.getOrDefault(false)
 
         private fun isDeviceLowRam(context: Context): Boolean {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

@@ -82,6 +82,18 @@ interface TrackDao {
     @Query("UPDATE tracks SET affinityScore = :affinityScore WHERE id = :trackId")
     suspend fun updateAffinityScore(trackId: String, affinityScore: Float)
 
+    @Query(
+        """
+        UPDATE tracks
+        SET playCount = 0,
+            completedPlayCount = 0,
+            skipCount = 0,
+            lastPlayedAt = 0,
+            affinityScore = 0
+        """
+    )
+    suspend fun resetListeningCounters()
+
     @Query("UPDATE tracks SET affinityScore = :affinityScore, moodTags = :moodTags, artworkColorArgb = :artworkColorArgb WHERE id = :trackId")
     suspend fun updateTrackIntelligence(
         trackId: String,
@@ -100,8 +112,7 @@ interface TrackDao {
             bpm = CASE WHEN :bpm > 0 THEN :bpm ELSE bpm END,
             artworkPath = COALESCE(:artworkPath, artworkPath),
             artworkColorArgb = :artworkColorArgb,
-            moodTags = :moodTags,
-            affinityScore = :affinityScore
+            moodTags = :moodTags
         WHERE id = :trackId
         """
     )
@@ -114,7 +125,6 @@ interface TrackDao {
         artworkPath: String?,
         artworkColorArgb: Int,
         moodTags: String,
-        affinityScore: Float,
         bpm: Int = 0
     )
 
@@ -348,6 +358,9 @@ interface FolderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFolder(folder: SavedFolderEntity)
 
+    @Query("UPDATE saved_folders SET lastScannedAt = :lastScannedAt WHERE treeUri = :treeUri")
+    suspend fun updateLastScannedAt(treeUri: String, lastScannedAt: Long)
+
     @Query("DELETE FROM saved_folders WHERE treeUri = :treeUri")
     suspend fun deleteFolder(treeUri: String)
 }
@@ -560,6 +573,9 @@ interface PlayEventDao {
 
     @Query("DELETE FROM play_events WHERE startedAt < :cutoffMs")
     suspend fun pruneOlderThan(cutoffMs: Long): Int
+
+    @Query("DELETE FROM play_events")
+    suspend fun clearAllEvents(): Int
 
     @Query(
         """

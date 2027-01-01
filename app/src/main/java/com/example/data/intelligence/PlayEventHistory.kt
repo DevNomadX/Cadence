@@ -183,7 +183,7 @@ object PlayEventHistoryAnalyzer {
 
         for (event in events) {
             if (event.trackId.isBlank()) continue
-            if (event.startedAt in 1L until cutoffMs) continue
+            if (event.startedAt !in cutoffMs..nowMs) continue
 
             totalHeardMs += event.heardMs.coerceAtLeast(0L)
             if (event.outcome == PlayEventRecord.OUTCOME_ERROR) continue

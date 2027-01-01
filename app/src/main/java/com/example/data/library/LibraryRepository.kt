@@ -36,8 +36,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Single source of truth for the local music library, playlists, saved folders, and persisted queue.
@@ -70,7 +73,8 @@ class LibraryRepository(
             context = appContext,
             trackDao = trackDao,
             folderDao = folderDao,
-            artworkCache = artworkCache
+            artworkCache = artworkCache,
+            minDurationSecProvider = { preferencesRepository.getMinTrackDurationSec() }
         )
     }
 
@@ -222,10 +226,15 @@ class LibraryRepository(
         val profile: ListeningHistoryProfile?
     )
 
+    private val historyProfileMutex = Mutex()
+    private val historyProfileGeneration = AtomicLong(0L)
+    val historyResetEpoch = AtomicLong(0L)
+
     @Volatile
     private var cachedHistoryProfile: CachedHistoryProfile? = null
 
     internal fun invalidateHistoryProfileCache() {
+        historyProfileGeneration.incrementAndGet()
         cachedHistoryProfile = null
     }
 
@@ -255,30 +264,39 @@ class LibraryRepository(
         trackDao.updateAffinityScore(trackId, score)
     }
 
-    private suspend fun loadHistoryProfileIfSufficient(nowMs: Long): ListeningHistoryProfile? {
-        val cached = cachedHistoryProfile
-        if (cached != null && nowMs - cached.builtAtMs in 0L..HISTORY_PROFILE_CACHE_TTL_MS) {
-            return cached.profile
+    internal suspend fun loadHistoryProfileIfSufficient(nowMs: Long): ListeningHistoryProfile? {
+        val fastCached = cachedHistoryProfile
+        if (fastCached != null && nowMs - fastCached.builtAtMs in 0L..HISTORY_PROFILE_CACHE_TTL_MS) {
+            return fastCached.profile
         }
-        val events = playEventDao.getEventsSince(nowMs - PlayEventDao.RETENTION_MS)
-        if (events.size < PlayEventHistoryAnalyzer.MIN_EVENTS_FOR_DECAY) {
-            cachedHistoryProfile = CachedHistoryProfile(builtAtMs = nowMs, profile = null)
-            return null
+        return historyProfileMutex.withLock {
+            val cached = cachedHistoryProfile
+            if (cached != null && nowMs - cached.builtAtMs in 0L..HISTORY_PROFILE_CACHE_TTL_MS) {
+                return@withLock cached.profile
+            }
+            val startGeneration = historyProfileGeneration.get()
+            val events = playEventDao.getEventsSince(nowMs - PlayEventDao.RETENTION_MS)
+            val built: ListeningHistoryProfile? = if (events.size < PlayEventHistoryAnalyzer.MIN_EVENTS_FOR_DECAY) {
+                null
+            } else {
+                val maskMap = trackDao.getAllTracksOnce().associate { entity ->
+                    val t = entity.toDomain()
+                    t.id to TrackFeatureMatrix.encodeCategoryBitmask(t)
+                }
+                val records = events.map { PlayEventRecord.fromEntity(it) }
+                withContext(Dispatchers.Default) {
+                    PlayEventHistoryAnalyzer.buildProfile(
+                        events = records,
+                        trackCategoryMaskById = maskMap,
+                        nowMs = nowMs
+                    )
+                }
+            }
+            if (historyProfileGeneration.get() == startGeneration) {
+                cachedHistoryProfile = CachedHistoryProfile(builtAtMs = nowMs, profile = built)
+            }
+            built
         }
-        val maskMap = trackDao.getAllTracksOnce().associate { entity ->
-            val t = entity.toDomain()
-            t.id to TrackFeatureMatrix.encodeCategoryBitmask(t)
-        }
-        val records = events.map { PlayEventRecord.fromEntity(it) }
-        val built = withContext(Dispatchers.Default) {
-            PlayEventHistoryAnalyzer.buildProfile(
-                events = records,
-                trackCategoryMaskById = maskMap,
-                nowMs = nowMs
-            )
-        }
-        cachedHistoryProfile = CachedHistoryProfile(builtAtMs = nowMs, profile = built)
-        return built
     }
 
     suspend fun recordPlayEvent(
@@ -303,6 +321,24 @@ class LibraryRepository(
             maxRows = PlayEventDao.MAX_ROWS
         )
         invalidateHistoryProfileCache()
+    }
+
+    suspend fun clearPlayEvents(): Int = withContext(Dispatchers.IO) {
+        val deleted = playEventDao.clearAllEvents()
+        invalidateHistoryProfileCache()
+        deleted
+    }
+
+    suspend fun resetListeningHistory(): Int = withContext(Dispatchers.IO) {
+        // Bump reset epoch first so queued playback telemetry actions from before reset are dropped.
+        historyResetEpoch.incrementAndGet()
+        invalidateHistoryProfileCache()
+        val deleted = playEventDao.clearAllEvents()
+        trackDao.resetListeningCounters()
+        historyProfileMutex.withLock {
+            invalidateHistoryProfileCache()
+        }
+        deleted
     }
 
     suspend fun getRecentPlayEventsOnce(nowMs: Long = System.currentTimeMillis()): List<PlayEventRecord> =

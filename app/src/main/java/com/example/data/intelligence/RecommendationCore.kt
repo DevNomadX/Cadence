@@ -272,7 +272,25 @@ object RecommendationCore {
     const val HISTORY_HALF_LIFE_MS: Long = 30L * ONE_DAY_MS
 
     private const val BASE_PRIOR_SCORE: Float = 0.44f
+    const val FEEDBACK_PENALTY_SCALE: Float = 0.45f
     private val UNKNOWN_ARTIST_HASH: Int = "unknown artist".hashCode()
+    val EXCLUDED_INSIGHT_GENRES: Set<String> = setOf("audio", "unknown genre", "unknown", "<unknown>")
+    val EXCLUDED_INSIGHT_ARTISTS: Set<String> = setOf("unknown artist", "<unknown>")
+
+    /** Single Hi-Fi rule shared between Listening Insights and Weekly/Monthly Recap. */
+    fun isHiFiTrack(track: Track): Boolean = track.isHiFi
+
+    /** Single genre eligibility rule shared between Listening Insights, Recap, and engine history. */
+    fun isEligibleInsightGenre(genre: String): Boolean {
+        val clean = genre.trim().lowercase(Locale.ROOT)
+        return clean.isNotEmpty() && clean !in EXCLUDED_INSIGHT_GENRES
+    }
+
+    /** Single artist eligibility rule shared between Listening Insights, Recap, and engine history. */
+    fun isEligibleInsightArtist(artist: String): Boolean {
+        val clean = artist.trim().lowercase(Locale.ROOT)
+        return clean.isNotEmpty() && clean !in EXCLUDED_INSIGHT_ARTISTS
+    }
 
     /**
      * Laplace-smoothed completion rate: `(completed + 1) / (plays + 2)`.
@@ -303,7 +321,8 @@ object RecommendationCore {
         signals: List<PlaybackSignal> = emptyList(),
         nowMs: Long,
         timeOfDay: TimeOfDayCategory,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): FloatArray {
         val n = matrix.size
         if (n == 0) return FloatArray(0)
@@ -344,7 +363,7 @@ object RecommendationCore {
 
         val scores = FloatArray(n)
         for (i in 0 until n) {
-            scores[i] = computeSingleTrackScore(
+            val base = computeSingleTrackScore(
                 playCount = matrix.playCounts[i],
                 completedCount = matrix.completedPlayCounts[i] + signalCompletions[i],
                 skipCount = matrix.skipCounts[i] + signalSkips[i],
@@ -361,6 +380,12 @@ object RecommendationCore {
                 signalSkipsExtra = signalSkips[i],
                 historyProfile = historyProfile
             )
+            val fbPenalty = (feedbackPenalties[matrix.trackIds[i]] ?: 0f).coerceIn(0f, 1f)
+            scores[i] = if (fbPenalty > 0f) {
+                (base - fbPenalty * FEEDBACK_PENALTY_SCALE).coerceIn(0f, 1f)
+            } else {
+                base
+            }
         }
 
         return scores
@@ -497,7 +522,8 @@ object RecommendationCore {
         strictArtistCap: Boolean = false,
         routineProfile: RoutineScoringProfile? = null,
         tieBreakSeed: Long = 0L,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): RecommendationResult {
         val n = matrix.size
         val effectiveTarget = min(targetSize.coerceAtLeast(0), n)
@@ -535,7 +561,8 @@ object RecommendationCore {
             signals = signals,
             nowMs = nowMs,
             timeOfDay = effectiveTimeOfDay,
-            historyProfile = historyProfile
+            historyProfile = historyProfile,
+            feedbackPenalties = feedbackPenalties
         )
 
         val dominantLanguageHash = resolveDominantLanguageHash(matrix)
@@ -893,10 +920,26 @@ object RecommendationCore {
         timeOfDay: TimeOfDayCategory = TimeOfDayCategory.AFTERNOON,
         epochDay: Long? = null,
         targetSize: Int = DAILY_PICKS_MAX_SIZE,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList()
     ): RecommendationResult {
-        val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        val rawClean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         val boundedTarget = targetSize.coerceIn(1, DAILY_PICKS_MAX_SIZE)
+        if (rawClean.isEmpty()) {
+            return RecommendationResult(
+                trackIds = StableList(),
+                scoresByTrackId = StableMap(),
+                favoritesCount = 0,
+                forgottenGemsCount = 0,
+                underPlayedCount = 0,
+                waterfallFallbackCount = 0,
+                rankedTrackIds = StableList()
+            )
+        }
+
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val softPenalties = TrackFeedbackDecay.buildSoftPenaltyMap(rawClean, directPenalties)
+        val clean = TrackFeedbackDecay.filterUnsuppressed(rawClean, directPenalties)
         if (clean.isEmpty()) {
             return RecommendationResult(
                 trackIds = StableList(),
@@ -919,17 +962,19 @@ object RecommendationCore {
                 nowMs = nowMs,
                 timeOfDay = timeOfDay,
                 maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
-                historyProfile = historyProfile
+                historyProfile = historyProfile,
+                feedbackPenalties = softPenalties
             )
         }
 
-        // Step 1: Rank full library strictly by affinity score (no rotation noise before ranking).
+        // Step 1: Rank full unsuppressed library strictly by affinity score (no rotation noise before ranking).
         val baseScores = computeAffinityScores(
             matrix = fullMatrix,
             signals = signals,
             nowMs = nowMs,
             timeOfDay = timeOfDay,
-            historyProfile = historyProfile
+            historyProfile = historyProfile,
+            feedbackPenalties = softPenalties
         )
         val dominantLangHash = resolveDominantLanguageHash(fullMatrix)
         val effectiveScores = if (dominantLangHash == 0) {
@@ -1096,7 +1141,8 @@ object RecommendationCore {
         excludedTrackIds: Set<String> = emptySet(),
         rotationSeed: Long? = null,
         targetSize: Int = SESSION_SNAPSHOT_MAX_SIZE,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): RecommendationResult = generateTunedPlaylist(
         matrix = TrackFeatureMatrix.fromTracks(tracks),
         targetSize = targetSize.coerceIn(1, SESSION_SNAPSHOT_MAX_SIZE),
@@ -1110,7 +1156,8 @@ object RecommendationCore {
         rotationSeed = rotationSeed,
         rotationWeight = if (rotationSeed != null) 0.08f else 0f,
         maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
-        historyProfile = historyProfile
+        historyProfile = historyProfile,
+        feedbackPenalties = feedbackPenalties
     )
 
     /**
@@ -1125,7 +1172,9 @@ object RecommendationCore {
         timeOfDay: TimeOfDayCategory = TimeOfDayCategory.fromHour(
             LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
         ),
-        maxTracksPerMood: Int = SESSION_SNAPSHOT_MAX_SIZE
+        maxTracksPerMood: Int = SESSION_SNAPSHOT_MAX_SIZE,
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): List<MoodSmartPlaylist> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return emptyList()
@@ -1144,7 +1193,9 @@ object RecommendationCore {
                 timeOfDay = timeOfDay,
                 preferredCategoryMask = TrackFeatureMatrix.smartMoodTagToCategoryBit(mood),
                 maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
-                strictArtistCap = true
+                strictArtistCap = true,
+                historyProfile = historyProfile,
+                feedbackPenalties = feedbackPenalties
             )
             val resolvedTracks = result.trackIds.mapNotNull { trackById[it] }
             if (resolvedTracks.isEmpty()) return@mapNotNull null
@@ -1266,7 +1317,8 @@ object RecommendationCore {
         dayOfWeek: Int = currentLocalDayOfWeek(nowMs),
         maxTracksPerMix: Int = SESSION_SNAPSHOT_MAX_SIZE,
         shuffleNonce: Int = 0,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): StableList<RoutineMix> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return StableList()
@@ -1303,7 +1355,8 @@ object RecommendationCore {
                 maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
                 routineProfile = profile,
                 tieBreakSeed = profile.routineId.hashCode().toLong(),
-                historyProfile = historyProfile
+                historyProfile = historyProfile,
+                feedbackPenalties = feedbackPenalties
             )
             val orderedTracks = rec.trackIds.mapNotNull { trackById[it] }
             val rankedCandidates = rec.rankedTrackIds.mapNotNull { trackById[it] }
@@ -1364,7 +1417,7 @@ object RecommendationCore {
             val completed = t.completedPlayCount.coerceAtLeast(0)
 
             completedTotal += completed
-            if (t.isHiFi) {
+            if (isHiFiTrack(t)) {
                 hiFiCount++
             }
 
@@ -1375,14 +1428,14 @@ object RecommendationCore {
             moodWeights[moodLabel] = (moodWeights[moodLabel] ?: 0.0) + affinityWeight
 
             val cleanGenre = t.genre.trim()
-            if (cleanGenre.isNotEmpty() && !cleanGenre.equals("Audio", ignoreCase = true)) {
+            if (isEligibleInsightGenre(cleanGenre)) {
                 val gKey = cleanGenre.lowercase(Locale.ROOT)
                 genreWeights[gKey] = (genreWeights[gKey] ?: 0.0) + affinityWeight
                 genreDisplayByKey.putIfAbsent(gKey, cleanGenre)
             }
 
             val cleanArtist = t.artist.trim()
-            if (cleanArtist.isNotEmpty() && !cleanArtist.equals("Unknown Artist", ignoreCase = true)) {
+            if (isEligibleInsightArtist(cleanArtist)) {
                 val aKey = cleanArtist.lowercase(Locale.ROOT)
                 artistWeights[aKey] = (artistWeights[aKey] ?: 0.0) + affinityWeight
                 artistDisplayByKey.putIfAbsent(aKey, cleanArtist)
@@ -1742,7 +1795,7 @@ object RecommendationCore {
         }
     }
 
-    private fun resolvePrimaryInsightMood(track: Track): String {
+    internal fun resolvePrimaryInsightMood(track: Track): String {
         val tags = track.resolvedMoodTags()
         val firstMood = tags.firstOrNull { it != SmartMoodTag.LOSSLESS_HIFI }
         return when (firstMood) {

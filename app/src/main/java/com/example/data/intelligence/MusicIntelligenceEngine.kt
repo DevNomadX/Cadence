@@ -3,9 +3,13 @@ package com.example.data.intelligence
 import androidx.annotation.Keep
 import androidx.compose.runtime.Immutable
 import com.example.data.Track
+import com.example.data.recap.MonthlyListeningRecap
+import com.example.data.recap.RecapPeriod
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -179,11 +183,11 @@ class MusicIntelligenceEngine {
             .map { it.id }
 
         val topGenres = libraryTracks
-            .filter { it.genre.isNotBlank() }
+            .filter { RecommendationCore.isEligibleInsightGenre(it.genre) }
             .groupBy { it.genre.trim() }
             .entries
             .sortedByDescending { (_, list) ->
-                list.sumOf { it.playCount + if (it.isFavorite) 3 else 0 }
+                list.sumOf { it.playCount + it.completedPlayCount * 2 + if (it.isFavorite) 3 else 0 }
             }
             .take(5)
             .map { it.key }
@@ -232,7 +236,9 @@ class MusicIntelligenceEngine {
         tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
         localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
         totalListeningMs: Long = 0L,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        playEvents: List<PlayEventRecord> = emptyList()
     ): DiscoverFeed = DiscoverFeedGenerator(this).generate(
         libraryTracks = libraryTracks,
         currentTrackId = currentTrackId,
@@ -243,8 +249,264 @@ class MusicIntelligenceEngine {
         tuneConfig = tuneConfig,
         localHourOfDay = localHourOfDay,
         totalListeningMs = totalListeningMs,
-        historyProfile = historyProfile
+        historyProfile = historyProfile,
+        feedback = feedback,
+        playEvents = playEvents
     )
+
+    /**
+     * Generates a tuned Smart Mix session via [RecommendationCore], filtering actively suppressed
+     * tracks and applying fading artist/genre penalties and `play_events` history before selection.
+     */
+    fun buildSmartMixSession(
+        eligibleTracks: List<Track>,
+        tuneConfig: DiscoverTuneConfig,
+        seedTrackId: String? = null,
+        excludedTrackIds: Set<String> = emptySet(),
+        signals: List<PlaybackSignal> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+        timeOfDay: TimeOfDayCategory = TimeOfDayCategory.fromHour(
+            LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
+        ),
+        targetSize: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList()
+    ): Pair<RecommendationResult, MusicIntelligenceOutput> {
+        val rawClean = eligibleTracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val softPenalties = TrackFeedbackDecay.buildSoftPenaltyMap(rawClean, directPenalties)
+        val clean = TrackFeedbackDecay.filterUnsuppressed(rawClean, directPenalties)
+        if (clean.isEmpty()) {
+            val emptyResult = RecommendationResult(
+                trackIds = com.example.data.StableList(),
+                scoresByTrackId = com.example.data.StableMap(),
+                favoritesCount = 0,
+                forgottenGemsCount = 0,
+                underPlayedCount = 0,
+                waterfallFallbackCount = 0
+            )
+            val emptyOutput = RecommendationCore.buildTunedSmartMixOutput(
+                orderedTracks = emptyList(),
+                scoresByTrackId = emptyMap(),
+                tuneConfig = tuneConfig,
+                seedTrack = null,
+                timeOfDay = timeOfDay
+            )
+            return emptyResult to emptyOutput
+        }
+        val effectiveSeedId = seedTrackId?.takeIf { id -> clean.any { it.id == id } }
+        val generated = RecommendationCore.generateSessionMix(
+            tracks = clean,
+            signals = signals,
+            nowMs = nowMs,
+            timeOfDay = timeOfDay,
+            tuneConfig = tuneConfig,
+            seedTrackId = effectiveSeedId,
+            excludedTrackIds = excludedTrackIds,
+            targetSize = targetSize,
+            historyProfile = historyProfile,
+            feedbackPenalties = softPenalties
+        )
+        val byId = clean.associateBy { it.id }
+        val orderedTracks = generated.trackIds.mapNotNull { byId[it] }
+        val seedTrack = effectiveSeedId?.let { byId[it] }
+        val output = RecommendationCore.buildTunedSmartMixOutput(
+            orderedTracks = orderedTracks,
+            scoresByTrackId = generated.scoresByTrackId,
+            tuneConfig = tuneConfig,
+            seedTrack = seedTrack,
+            timeOfDay = timeOfDay
+        )
+        return generated to output
+    }
+
+    /** Builds an offline Song Radio queue routed through [MusicIntelligenceEngine]. */
+    fun buildSongRadio(
+        seedTrack: Track,
+        libraryTracks: List<Track>,
+        playEvents: List<PlayEventRecord> = emptyList(),
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+        maxTracks: Int = SongRadioBuilder.DEFAULT_MAX_RADIO_TRACKS
+    ): SongRadioResult = SongRadioBuilder.buildRadio(
+        seedTrack = seedTrack,
+        libraryTracks = libraryTracks,
+        playEvents = playEvents,
+        feedback = feedback,
+        nowMs = nowMs,
+        maxTracks = maxTracks
+    )
+
+    /** Computes Home Daily Picks routed through [MusicIntelligenceEngine] with feedback & history. */
+    fun buildDailyPicks(
+        tracks: List<Track>,
+        signals: List<PlaybackSignal> = emptyList(),
+        nowMs: Long = System.currentTimeMillis(),
+        timeOfDay: TimeOfDayCategory = TimeOfDayCategory.AFTERNOON,
+        epochDay: Long? = null,
+        targetSize: Int = RecommendationCore.DAILY_PICKS_MAX_SIZE,
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList()
+    ): RecommendationResult = RecommendationCore.generateDailyPicks(
+        tracks = tracks,
+        signals = signals,
+        nowMs = nowMs,
+        timeOfDay = timeOfDay,
+        epochDay = epochDay,
+        targetSize = targetSize,
+        historyProfile = historyProfile,
+        feedback = feedback
+    )
+
+    /**
+     * Computes Mood Collections routed through [MusicIntelligenceEngine] with pre-lock
+     * `track_feedback` suppression, soft artist/genre penalties, and `historyProfile`.
+     */
+    fun buildMoodPlaylists(
+        tracks: List<Track>,
+        nowMs: Long = System.currentTimeMillis(),
+        localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
+        maxTracksPerMood: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList()
+    ): List<MoodSmartPlaylist> {
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val unsuppressedTracks = TrackFeedbackDecay.filterUnsuppressed(tracks, directPenalties)
+        val softPenalties = TrackFeedbackDecay.buildSoftPenaltyMap(tracks, directPenalties)
+        return LocalMoodAndAffinityEngine.buildMoodSmartPlaylists(
+            tracks = unsuppressedTracks,
+            nowMs = nowMs,
+            localHourOfDay = localHourOfDay,
+            maxTracksPerMood = maxTracksPerMood,
+            historyProfile = historyProfile,
+            feedbackPenalties = softPenalties
+        )
+    }
+
+    /** Computes library-wide [ListeningInsights] via the single [RecommendationCore] source of truth. */
+    fun buildListeningInsights(
+        tracks: List<Track>,
+        totalListeningMs: Long = 0L
+    ): ListeningInsights = RecommendationCore.computeListeningInsights(
+        tracks = tracks,
+        totalListeningMs = totalListeningMs
+    )
+
+    /**
+     * Computes a time-windowed Weekly (last 7 days) or Monthly (last 30 days) recap directly from
+     * `play_events`, aligned with [buildListeningInsights] on Hi-Fi (`Track.isHiFi`), excluded
+     * genres/artists, and duration formatting. Hi-Fi % is strictly scoped to unique tracks played
+     * within the selected window.
+     */
+    fun buildPeriodRecap(
+        period: RecapPeriod,
+        playEvents: List<PlayEventRecord>,
+        tracks: List<Track>,
+        nowMs: Long = System.currentTimeMillis()
+    ): MonthlyListeningRecap {
+        val windowMs = period.days * RecommendationCore.ONE_DAY_MS
+        val cutoffMs = nowMs - windowMs
+        val windowEvents = playEvents.filter { event ->
+            event.trackId.isNotBlank() &&
+                event.startedAt in cutoffMs..nowMs &&
+                event.outcome != PlayEventRecord.OUTCOME_ERROR
+        }
+
+        val tracksById = tracks.associateBy { it.id }
+        val totalHeardMs = windowEvents.sumOf { it.heardMs.coerceAtLeast(0L) }
+        val completedPlays = windowEvents.count { it.outcome == PlayEventRecord.OUTCOME_COMPLETED }
+        val formattedTime = formatRecapDuration(totalHeardMs)
+
+        val eventCountByTrack = HashMap<String, Int>()
+        val heardMsByTrack = HashMap<String, Long>()
+        for (event in windowEvents) {
+            val heard = event.heardMs.coerceAtLeast(0L)
+            heardMsByTrack[event.trackId] = (heardMsByTrack[event.trackId] ?: 0L) + heard
+            if (event.outcome != PlayEventRecord.OUTCOME_EARLY_SKIP) {
+                eventCountByTrack[event.trackId] = (eventCountByTrack[event.trackId] ?: 0) + 1
+            }
+        }
+
+        val windowPlayedTracks = eventCountByTrack.keys.mapNotNull { tracksById[it] }
+        val rankedTracks = eventCountByTrack.keys
+            .mapNotNull { id -> tracksById[id]?.let { track -> track to (eventCountByTrack[id] ?: 0) } }
+            .sortedWith(
+                compareByDescending<Pair<Track, Int>> { it.second }
+                    .thenByDescending { heardMsByTrack[it.first.id] ?: 0L }
+                    .thenByDescending { it.first.completedPlayCount }
+            )
+            .map { it.first }
+
+        val topTrack = rankedTracks.firstOrNull()
+        val rankedNames = rankedTracks
+            .take(3)
+            .map { track ->
+                val artist = track.artist.ifBlank { "Unknown Artist" }
+                "${track.title} — $artist"
+            }
+        val centerpieceArtwork = rankedTracks
+            .firstOrNull { !it.artworkPath.isNullOrBlank() }
+            ?.artworkPath
+
+        val artistWeight = HashMap<String, Long>()
+        val genreWeight = HashMap<String, Long>()
+        val moodWeight = HashMap<String, Long>()
+        for (event in windowEvents) {
+            if (event.outcome == PlayEventRecord.OUTCOME_EARLY_SKIP) continue
+            val weight = event.heardMs.coerceAtLeast(0L)
+            if (weight <= 0L) continue
+            val track = tracksById[event.trackId] ?: continue
+            val artist = track.artist.trim()
+            if (RecommendationCore.isEligibleInsightArtist(artist)) {
+                artistWeight[artist] = (artistWeight[artist] ?: 0L) + weight
+            }
+            val genre = track.genre.trim()
+            if (RecommendationCore.isEligibleInsightGenre(genre)) {
+                genreWeight[genre] = (genreWeight[genre] ?: 0L) + weight
+            }
+            val mood = RecommendationCore.resolvePrimaryInsightMood(track).trim()
+            if (mood.isNotEmpty()) {
+                moodWeight[mood] = (moodWeight[mood] ?: 0L) + weight
+            }
+        }
+
+        val hiFiPercent = if (windowPlayedTracks.isEmpty()) {
+            0
+        } else {
+            val hiFiCount = windowPlayedTracks.count { RecommendationCore.isHiFiTrack(it) }
+            ((hiFiCount.toDouble() / windowPlayedTracks.size.toDouble()) * 100.0)
+                .roundToInt()
+                .coerceIn(0, 100)
+        }
+
+        val rangeLabel = formatPeriodLabel(period, cutoffMs, nowMs)
+
+        return MonthlyListeningRecap(
+            monthLabel = rangeLabel,
+            totalListeningFormatted = formattedTime,
+            completedPlays = completedPlays,
+            topArtist = artistWeight.maxByOrNull { it.value }?.key ?: "Various",
+            topGenre = genreWeight.maxByOrNull { it.value }?.key ?: "Local library",
+            topMood = moodWeight.maxByOrNull { it.value }?.key
+                ?.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+                ?: "Balanced",
+            hiFiPercentage = hiFiPercent,
+            topTracks = rankedNames,
+            topArtworkPath = centerpieceArtwork,
+            topTrackTitle = topTrack?.title?.trim().orEmpty(),
+            topTrackArtist = topTrack?.artist?.trim().orEmpty(),
+            period = period,
+            totalListeningMs = totalHeardMs
+        )
+    }
+
+    private fun formatPeriodLabel(period: RecapPeriod, startMs: Long, endMs: Long): String {
+        val dayFmt = SimpleDateFormat("MMM d", Locale.getDefault())
+        return when (period) {
+            RecapPeriod.WEEKLY -> "${dayFmt.format(Date(startMs))} – ${dayFmt.format(Date(endMs))}"
+            RecapPeriod.MONTHLY -> SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(endMs))
+        }
+    }
 
     fun buildTrackCuesForLockedSection(
         category: DiscoverCategory,
@@ -411,23 +673,40 @@ class MusicIntelligenceEngine {
                 }
             }
 
-            // 3. Smoothed Completion Affinity with 30-day decay & Familiar vs Fresh Balance (26%)
-            val decay = RecommendationCore.decayFactor30d(c.lastPlayedAt, nowMs)
-            val effPlays = c.playCount.toDouble() * decay
-            val effCompleted = c.completedPlayCount.toDouble() * decay
-            val effSkips = c.skipCount.toDouble() * decay
-            val playNorm = (effPlays / maxPlayCount.toDouble()).coerceIn(0.0, 1.0)
-            val completionRatio = RecommendationCore.smoothedCompletionRate(effCompleted, effPlays)
-            val skipRatio = if (effPlays > 0.0) {
-                (effSkips / (effPlays + 2.0)).coerceIn(0.0, 1.0)
-            } else {
-                0.0
+            // 3. Unified RecommendationCore affinity scoring blended with Familiar vs Fresh balance (26%)
+            val coreTimeOfDay = when (timeOfDay) {
+                "morning" -> TimeOfDayCategory.MORNING
+                "afternoon" -> TimeOfDayCategory.AFTERNOON
+                "evening" -> TimeOfDayCategory.EVENING
+                "late_night" -> TimeOfDayCategory.LATE_NIGHT
+                else -> TimeOfDayCategory.fromHour(LocalMoodAndAffinityEngine.currentLocalHour(nowMs))
             }
-            val favBonus = if (c.isFavorite) 0.22 else 0.0
-            val genreMatch = if (c.genre.lowercase(Locale.ROOT) in topGenres) 0.14 else 0.0
+            val syntheticTrack = Track(
+                id = c.id,
+                title = c.title,
+                artist = c.artist,
+                album = c.album,
+                genre = c.genre,
+                durationMs = 180_000L,
+                bpm = c.bpm,
+                playCount = c.playCount,
+                completedPlayCount = c.completedPlayCount,
+                skipCount = c.skipCount,
+                lastPlayedAt = c.lastPlayedAt,
+                dateAdded = c.dateAdded,
+                isFavorite = c.isFavorite,
+                codec = if (c.isHiFi) "FLAC" else "MP3"
+            )
+            val coreBreakdown = RecommendationCore.computeAffinityBreakdown(
+                track = syntheticTrack,
+                nowMs = nowMs,
+                timeOfDay = coreTimeOfDay,
+                maxLibraryPlays = maxPlayCount,
+                sessionSkipped = c.id in skippedIds && !isSeed
+            )
+            val genreMatch = if (c.genre.lowercase(Locale.ROOT) in topGenres) 0.12 else 0.0
             val hiFiMicroBoost = if (c.isHiFi) 0.03 else 0.0
-
-            val familiarityScore = (0.35 + playNorm * 0.28 + completionRatio * 0.25 + favBonus + genreMatch + hiFiMicroBoost - skipRatio * 0.38)
+            val familiarityScore = (coreBreakdown.score.toDouble() + genreMatch + hiFiMicroBoost)
                 .coerceIn(0.0, 1.0)
 
             val ageMs = if (c.lastPlayedAt > 0L) (nowMs - c.lastPlayedAt).coerceAtLeast(0L) else Long.MAX_VALUE
@@ -437,32 +716,24 @@ class MusicIntelligenceEngine {
                 ageMs >= ONE_DAY_MS -> 0.16
                 else -> 0.0
             }
-            val freshDiscoveryScore = (0.38 + unplayedOrStaleBonus + completionRatio * 0.16 + (if (c.isFavorite && ageMs >= SEVEN_DAYS_MS) 0.14 else 0.0) + hiFiMicroBoost - skipRatio * 0.40)
-                .coerceIn(0.0, 1.0)
+            val freshDiscoveryScore = (
+                0.36 + unplayedOrStaleBonus +
+                    coreBreakdown.completionSignal.toDouble() * 0.40 +
+                    hiFiMicroBoost -
+                    coreBreakdown.skipPenalty.toDouble() * 0.90
+                ).coerceIn(0.0, 1.0)
 
             val affinity = ((1.0 - discoveryBalance) * familiarityScore + discoveryBalance * freshDiscoveryScore)
                 .coerceIn(0.0, 1.0)
 
-            // 4. Recency Decay, Anti-Repetition & Skip Penalty (17%)
-            var freshness = 0.86
+            // 4. Recency & Skip Adjustment derived from RecommendationCore (17%)
             val playedWithinSixHours = c.lastPlayedAt > 0L && ageMs in 0L..SIX_HOURS_MS
-            if (playedWithinSixHours && !isSeed) {
-                val hoursAgo = ageMs.toDouble() / ONE_HOUR_MS.toDouble()
-                val recencyDecay = (1.0 - (hoursAgo / 6.0)).coerceIn(0.0, 1.0)
-                freshness -= 0.34 * recencyDecay
-            }
-            if ((c.id in skippedIds || c.skipCount > 0) && !isSeed) {
-                val sessionSkipPenalty = if (c.id in skippedIds) 0.32 else 0.0
-                val historicalSkipPenalty = skipRatio * 0.36
-                freshness -= (sessionSkipPenalty + historicalSkipPenalty).coerceAtMost(0.60)
-            }
-            if (c.id in recentTopThree && !isSeed) {
-                freshness -= 0.14
-            }
-            if (ageMs >= SEVEN_DAYS_MS && (c.completedPlayCount > 0 || c.isFavorite) && !isSeed) {
-                freshness += 0.12
-            }
-            freshness = freshness.coerceIn(0.08, 1.0)
+            val freshness = (
+                0.78 +
+                    coreBreakdown.recencyAdjustment.toDouble() * 0.90 -
+                    (if (c.id in recentTopThree && !isSeed) 0.14 else 0.0) -
+                    (if (isSeed) 0.0 else coreBreakdown.skipPenalty.toDouble() * 0.75)
+                ).coerceIn(0.08, 1.0)
 
             var composite = (
                 moodAlignment * 0.35 +
@@ -1049,6 +1320,16 @@ class MusicIntelligenceEngine {
         private const val SIX_HOURS_MS = 6L * ONE_HOUR_MS
         private const val ONE_DAY_MS = 24L * ONE_HOUR_MS
         private const val SEVEN_DAYS_MS = 7L * ONE_DAY_MS
+
+        /** Shared duration formatting helper used by both period recaps and legacy recap wrappers. */
+        fun formatRecapDuration(durationMs: Long): String {
+            val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
+            return when {
+                totalMinutes >= 60L -> "${totalMinutes / 60L}h ${totalMinutes % 60L}m"
+                totalMinutes > 0L -> "${totalMinutes}m"
+                else -> "< 1m"
+            }
+        }
 
         val CANONICAL_MOODS = listOf(
             "calm", "warm", "focused", "melancholic", "nocturnal",

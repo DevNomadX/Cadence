@@ -28,6 +28,9 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.Track
 import com.example.data.intelligence.ListeningInsights
+import com.example.data.intelligence.MusicIntelligenceEngine
+import com.example.data.intelligence.PlayEventRecord
+import com.example.data.intelligence.RecommendationCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,6 +40,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
+
+@Keep
+enum class RecapPeriod(
+    val id: String,
+    val label: String,
+    val eyebrow: String,
+    val days: Long
+) {
+    WEEKLY(
+        id = "weekly",
+        label = "Last 7 Days",
+        eyebrow = "CADENCE · WEEKLY RECAP",
+        days = 7L
+    ),
+    MONTHLY(
+        id = "monthly",
+        label = "Last 30 Days",
+        eyebrow = "CADENCE · MONTHLY RECAP",
+        days = 30L
+    )
+}
 
 @Keep
 @Immutable
@@ -51,7 +75,9 @@ data class MonthlyListeningRecap(
     val topTracks: List<String>,
     val topArtworkPath: String? = null,
     val topTrackTitle: String = "",
-    val topTrackArtist: String = ""
+    val topTrackArtist: String = "",
+    val period: RecapPeriod = RecapPeriod.MONTHLY,
+    val totalListeningMs: Long = 0L
 )
 
 object ListeningRecapRenderer {
@@ -60,19 +86,38 @@ object ListeningRecapRenderer {
     const val CARD_HEIGHT_PX = 1350
     internal const val ARTWORK_CENTERPIECE_PX = 400
     internal const val ARTWORK_CORNER_RADIUS_PX = 52f
+    const val WEEKLY_WINDOW_MS: Long = 7L * RecommendationCore.ONE_DAY_MS
+    const val MONTHLY_WINDOW_MS: Long = 30L * RecommendationCore.ONE_DAY_MS
 
+    private val intelligenceEngine = MusicIntelligenceEngine()
+
+    /**
+     * Delegates time-windowed Weekly/Monthly recap aggregation to [MusicIntelligenceEngine]
+     * so analytics stay unified in one engine and this object stays focused on rendering.
+     */
+    fun buildPeriodRecap(
+        period: RecapPeriod,
+        playEvents: List<PlayEventRecord>,
+        tracks: List<Track>,
+        nowMs: Long = System.currentTimeMillis()
+    ): MonthlyListeningRecap = intelligenceEngine.buildPeriodRecap(
+        period = period,
+        playEvents = playEvents,
+        tracks = tracks,
+        nowMs = nowMs
+    )
+
+    @Deprecated(
+        message = "Use MusicIntelligenceEngine.buildPeriodRecap for real time-windowed play_events recaps.",
+        replaceWith = ReplaceWith("buildPeriodRecap(RecapPeriod.MONTHLY, playEvents, topTracks, nowMs)")
+    )
     fun buildRecap(
         insights: ListeningInsights,
         topTracks: List<Track> = emptyList(),
         nowMs: Long = System.currentTimeMillis()
     ): MonthlyListeningRecap {
         val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-        val totalMinutes = (insights.totalListeningMs / 60_000L).coerceAtLeast(0L)
-        val formattedTime = when {
-            totalMinutes >= 60L -> "${totalMinutes / 60L}h ${totalMinutes % 60L}m"
-            totalMinutes > 0L -> "${totalMinutes}m"
-            else -> "< 1m"
-        }
+        val formattedTime = MusicIntelligenceEngine.formatRecapDuration(insights.totalListeningMs)
         val ranked = topTracks.sortedByDescending { it.playCount }
         val rankedNames = ranked
             .take(3)
@@ -96,7 +141,9 @@ object ListeningRecapRenderer {
             topTracks = rankedNames,
             topArtworkPath = centerpieceArtwork,
             topTrackTitle = topTrack?.title?.trim().orEmpty(),
-            topTrackArtist = topTrack?.artist?.trim().orEmpty()
+            topTrackArtist = topTrack?.artist?.trim().orEmpty(),
+            period = RecapPeriod.MONTHLY,
+            totalListeningMs = insights.totalListeningMs
         )
     }
 
@@ -181,7 +228,7 @@ object ListeningRecapRenderer {
             textAlign = Paint.Align.CENTER
             typeface = boldTypeface
         }
-        canvas.drawText("CADENCE · MONTHLY RECAP", centerX, 108f, eyebrowPaint)
+        canvas.drawText(recap.period.eyebrow, centerX, 108f, eyebrowPaint)
         canvas.drawText(
             fitTextToWidth(recap.monthLabel, titlePaint, 920f),
             centerX,
@@ -408,12 +455,18 @@ object ListeningRecapRenderer {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("Unable to create MediaStore entry")
-                resolver.openOutputStream(uri)?.use { stream ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
-                } ?: error("Unable to open MediaStore output stream")
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                try {
+                    val compressed = resolver.openOutputStream(uri)?.use { stream ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
+                    } ?: error("Unable to open MediaStore output stream")
+                    if (!compressed) error("Failed to encode recap PNG")
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw t
+                }
                 uri
             } else {
                 val dir = File(
@@ -422,8 +475,14 @@ object ListeningRecapRenderer {
                 )
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, fileName)
-                FileOutputStream(file).use { stream ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
+                try {
+                    val compressed = FileOutputStream(file).use { stream ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
+                    }
+                    if (!compressed) error("Failed to encode recap PNG")
+                } catch (t: Throwable) {
+                    runCatching { file.delete() }
+                    throw t
                 }
                 Uri.fromFile(file)
             }

@@ -358,28 +358,43 @@ internal object EmbeddedBpmExtractor {
         return scanMp4Ilst(reader, ilstRange.first, ilstRange.second)
     }
 
+    internal fun findMp4AtomBoundsForTest(
+        data: ByteArray,
+        start: Long,
+        end: Long,
+        targetType: String
+    ): Pair<Long, Long>? = findMp4Atom(
+        reader = BpmByteArrayReader(data),
+        start = start,
+        end = end,
+        targetType = targetType
+    )
+
     private fun findMp4Atom(
         reader: BpmSeekableReader,
         start: Long,
         end: Long,
         targetType: String
     ): Pair<Long, Long>? {
+        if (start < 0L || end <= start) return null
         var pos = start
         var steps = 0
-        while (pos + 8L <= end && steps < 256) {
+        while (end - pos >= 8L && steps < 256) {
             steps++
             val header = reader.readBytesAt(pos, 8) ?: return null
             if (header.size < 8) return null
             var atomSize = readUInt32BE(header, 0)
             var headerSize = 8L
             if (atomSize == 1L) {
+                if (end - pos < 16L) return null
                 val ext = reader.readBytesAt(pos + 8L, 8) ?: return null
+                if (ext.size < 8) return null
                 atomSize = readInt64BE(ext, 0)
                 headerSize = 16L
             } else if (atomSize == 0L) {
                 atomSize = end - pos
             }
-            if (atomSize < headerSize || pos + atomSize > end) return null
+            if (atomSize < headerSize || atomSize > end - pos) return null
             val type = String(header, 4, 4, Charsets.ISO_8859_1)
             if (type == targetType) {
                 return (pos + headerSize) to (pos + atomSize)
@@ -390,13 +405,15 @@ internal object EmbeddedBpmExtractor {
     }
 
     private fun scanMp4Ilst(reader: BpmSeekableReader, start: Long, end: Long): Int {
+        if (start < 0L || end <= start) return 0
         var pos = start
         var steps = 0
-        while (pos + 8L <= end && steps < 256) {
+        while (end - pos >= 8L && steps < 256) {
             steps++
             val header = reader.readBytesAt(pos, 8) ?: break
+            if (header.size < 8) break
             val atomSize = readUInt32BE(header, 0)
-            if (atomSize < 8L || pos + atomSize > end) break
+            if (atomSize < 8L || atomSize > end - pos) break
             val type = String(header, 4, 4, Charsets.ISO_8859_1)
             val contentStart = pos + 8L
             val contentEnd = pos + atomSize

@@ -76,7 +76,8 @@ class LocalLibraryScanner(
     private val artworkCache: ArtworkCacheManager,
     private val mediaFileScanner: MediaFileScanner = AndroidMediaFileScanner(context),
     private val directMetadataReader: DirectAudioMetadataReader = AndroidDirectAudioMetadataReader(),
-    private val primaryExternalRootProvider: () -> String = FolderScopeMatcher::defaultPrimaryStorageRoot
+    private val primaryExternalRootProvider: () -> String = FolderScopeMatcher::defaultPrimaryStorageRoot,
+    private val minDurationSecProvider: suspend () -> Int = { 0 }
 ) {
     private val _scanState = MutableStateFlow(ScanState())
     val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
@@ -121,7 +122,8 @@ class LocalLibraryScanner(
     suspend fun syncSelectedFolders(
         scanAllFolders: Boolean = false,
         showProgress: Boolean = false,
-        pruneOutOfScope: Boolean = true
+        pruneOutOfScope: Boolean = true,
+        minDurationSec: Int? = null
     ): ScanResult = scanMutex.withLock {
         withContext(Dispatchers.IO) {
             val savedFolders = folderDao.getSavedFoldersOnce()
@@ -294,11 +296,13 @@ class LocalLibraryScanner(
                 }
 
                 // Step 3c: SAF fallback for non-filesystem document provider trees
+                val resolvedMinDurationSec = (minDurationSec ?: runCatching { minDurationSecProvider() }.getOrDefault(0))
+                    .coerceAtLeast(0)
                 for (safFolder in safOnlyFolders) {
                     currentCoroutineContext().ensureActive()
                     val safResult = scanSafFolderTreeInternal(
                         treeUri = Uri.parse(safFolder.rawUriOrPath),
-                        minDurationSec = 0,
+                        minDurationSec = resolvedMinDurationSec,
                         resetOnFinish = false,
                         showProgress = showProgress
                     )
@@ -330,7 +334,14 @@ class LocalLibraryScanner(
 
                 val now = System.currentTimeMillis()
                 savedFolders.forEach { folder ->
-                    folderDao.upsertFolder(folder.copy(lastScannedAt = now))
+                    folderDao.updateLastScannedAt(folder.treeUri, now)
+                }
+
+                // Sweep orphaned or oversized cached artwork files after library sync
+                runCatching {
+                    val referencedArtwork = trackDao.getAllTracksOnce()
+                        .mapNotNullTo(HashSet()) { it.artworkPath?.takeIf(String::isNotBlank) }
+                    artworkCache.pruneCache(referencedArtwork)
                 }
             } catch (_: SecurityException) {
                 failed++
@@ -964,7 +975,8 @@ class LocalLibraryScanner(
         return syncSelectedFolders(
             scanAllFolders = false,
             showProgress = true,
-            pruneOutOfScope = false
+            pruneOutOfScope = false,
+            minDurationSec = minDurationSec
         )
     }
 
@@ -1054,39 +1066,43 @@ class LocalLibraryScanner(
                     val (parentDocId, currentPath) = stack.removeLast()
                     val currentFolder = currentPath.substringAfterLast('/')
                     val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-                    context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                        val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                        val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                        val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                        val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                        if (idCol < 0) return@use
+                    try {
+                        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                            val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                            val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                            val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                            val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                            if (idCol < 0) return@use
 
-                        while (cursor.moveToNext()) {
-                            currentCoroutineContext().ensureActive()
-                            val childDocId = cursor.getString(idCol) ?: continue
-                            val childName = if (nameCol >= 0) cursor.getString(nameCol) else null
-                            val childMime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
-                            val childSize = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                            while (cursor.moveToNext()) {
+                                currentCoroutineContext().ensureActive()
+                                val childDocId = cursor.getString(idCol) ?: continue
+                                val childName = if (nameCol >= 0) cursor.getString(nameCol) else null
+                                val childMime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                                val childSize = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
 
-                            if (childMime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                val subName = childName?.takeIf { it.isNotBlank() } ?: "Subfolder"
-                                if (!subName.startsWith(".")) {
-                                    stack.addLast(childDocId to "$currentPath/$subName")
+                                if (childMime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                    val subName = childName?.takeIf { it.isNotBlank() } ?: "Subfolder"
+                                    if (!subName.startsWith(".")) {
+                                        stack.addLast(childDocId to "$currentPath/$subName")
+                                    }
+                                    continue
                                 }
-                                continue
-                            }
 
-                            if (!isSupportedAudioMeta(childMime, childName)) continue
-                            val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId)
-                            discovered += DiscoveredSafFile(
-                                uri = childUri,
-                                folderName = currentFolder,
-                                folderPath = currentPath,
-                                displayName = childName,
-                                mimeType = childMime,
-                                fileSize = childSize
-                            )
+                                if (!isSupportedAudioMeta(childMime, childName)) continue
+                                val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId)
+                                discovered += DiscoveredSafFile(
+                                    uri = childUri,
+                                    folderName = currentFolder,
+                                    folderPath = currentPath,
+                                    displayName = childName,
+                                    mimeType = childMime,
+                                    fileSize = childSize
+                                )
+                            }
                         }
+                    } catch (_: SecurityException) {
+                        failed++
                     }
                 }
             } else {
@@ -1247,9 +1263,12 @@ class LocalLibraryScanner(
                 mimeType = effectiveMime,
                 uriString = displayName ?: uri.toString()
             )
-            val embeddedArtBytes = retriever.embeddedPicture
+            val rawEmbeddedArtBytes = retriever.embeddedPicture
+            val embeddedArtBytes = rawEmbeddedArtBytes?.takeIf {
+                it.size <= ArtworkCacheManager.MAX_INPUT_ARTWORK_BYTES
+            }
             if (bitrateKbps <= 0 && fileSize > 0L && durationMs >= 1000L) {
-                val audioBytes = (fileSize - (embeddedArtBytes?.size?.toLong() ?: 0L)).coerceAtLeast(0L)
+                val audioBytes = (fileSize - (rawEmbeddedArtBytes?.size?.toLong() ?: 0L)).coerceAtLeast(0L)
                 if (audioBytes > 0L) {
                     bitrateKbps = ((audioBytes * 8L) / durationMs).toInt().coerceAtLeast(0)
                 }

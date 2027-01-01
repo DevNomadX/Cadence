@@ -37,7 +37,9 @@ class ArtworkCacheManager(
         cacheArtworkBytesWithColor(bytes).path
 
     suspend fun cacheArtworkBytesWithColor(bytes: ByteArray?): CachedArtworkResult = withContext(ioDispatcher) {
-        if (bytes == null || bytes.isEmpty()) return@withContext CachedArtworkResult(null, 0)
+        if (bytes == null || bytes.isEmpty() || bytes.size > MAX_INPUT_ARTWORK_BYTES) {
+            return@withContext CachedArtworkResult(null, 0)
+        }
 
         val dir = cacheDir
         if (!dir.exists()) dir.mkdirs()
@@ -134,12 +136,70 @@ class ArtworkCacheManager(
         }
     }
 
-    private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+    /**
+     * Deletes orphaned artwork files (not present in [referencedPaths]), stale `.tmp` files,
+     * and evicts oldest-modified entries if total disk usage exceeds [maxBytes].
+     */
+    suspend fun pruneCache(
+        referencedPaths: Set<String>,
+        maxBytes: Long = MAX_CACHE_BYTES,
+        tempMaxAgeMs: Long = TEMP_FILE_MAX_AGE_MS
+    ): Int = withContext(ioDispatcher) {
+        val dir = cacheDir
+        if (!dir.exists()) return@withContext 0
+        val children = dir.listFiles() ?: return@withContext 0
+        val nowMs = System.currentTimeMillis()
+        val normalizedRefs = referencedPaths.mapTo(HashSet(referencedPaths.size * 2)) { path ->
+            runCatching { File(path).canonicalPath }.getOrDefault(path)
+        }
+        var deletedCount = 0
+        val retained = ArrayList<Pair<File, Long>>()
+        var totalBytes = 0L
+
+        for (file in children) {
+            if (!file.isFile) continue
+            val name = file.name
+            if (name.endsWith(".tmp")) {
+                if (nowMs - file.lastModified() >= tempMaxAgeMs && file.delete()) {
+                    deletedCount++
+                }
+                continue
+            }
+            val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+            if (canonical !in normalizedRefs) {
+                if (file.delete()) deletedCount++
+                continue
+            }
+            val len = file.length().coerceAtLeast(0L)
+            totalBytes += len
+            retained += file to len
+        }
+
+        if (totalBytes > maxBytes) {
+            retained.sortBy { it.first.lastModified() }
+            for ((file, len) in retained) {
+                if (totalBytes <= maxBytes) break
+                if (file.delete()) {
+                    totalBytes -= len
+                    deletedCount++
+                }
+            }
+        }
+        deletedCount
+    }
+
+    internal fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        if (width <= 0 || height <= 0 || maxDim <= 0) return 1
         var inSampleSize = 1
-        var halfW = width / 2
-        var halfH = height / 2
-        while ((halfW / inSampleSize) >= maxDim && (halfH / inSampleSize) >= maxDim) {
+        val maxPixels = maxDim.toLong() * maxDim.toLong() * 4L
+        val halfW = width / 2
+        val halfH = height / 2
+        while (
+            ((halfW / inSampleSize) >= maxDim || (halfH / inSampleSize) >= maxDim) ||
+            ((width.toLong() / inSampleSize) * (height.toLong() / inSampleSize) > maxPixels)
+        ) {
             inSampleSize *= 2
+            if (inSampleSize >= MAX_IN_SAMPLE_SIZE) break
         }
         return inSampleSize.coerceAtLeast(1)
     }
@@ -150,7 +210,11 @@ class ArtworkCacheManager(
     }
 
     companion object {
+        internal const val MAX_INPUT_ARTWORK_BYTES = 8 * 1024 * 1024 // 8 MB safety cap
         private const val MAX_ARTWORK_PX = 512
         private const val COLOR_SAMPLE_PX = 64
+        private const val MAX_IN_SAMPLE_SIZE = 1024
+        private const val MAX_CACHE_BYTES = 64L * 1024L * 1024L // 64 MB disk cache cap
+        private const val TEMP_FILE_MAX_AGE_MS = 10L * 60L * 1000L // 10 minutes
     }
 }

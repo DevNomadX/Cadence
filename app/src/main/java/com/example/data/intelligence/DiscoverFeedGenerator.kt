@@ -103,14 +103,24 @@ internal class DiscoverFeedGenerator(
         tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
         localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
         totalListeningMs: Long = 0L,
-        historyProfile: ListeningHistoryProfile? = null
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        playEvents: List<PlayEventRecord> = emptyList()
     ): DiscoverFeed {
         activeHistoryProfile = historyProfile
-        val cleanTracks = libraryTracks
+        val allCleanTracks = libraryTracks
             .filter { it.id.isNotBlank() }
             .distinctBy { it.id }
-        if (cleanTracks.isEmpty()) {
+        if (allCleanTracks.isEmpty()) {
             return DiscoverFeed()
+        }
+
+        val insights = RecommendationCore.computeListeningInsights(allCleanTracks, totalListeningMs)
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val softPenalties = TrackFeedbackDecay.buildSoftPenaltyMap(allCleanTracks, directPenalties)
+        val cleanTracks = TrackFeedbackDecay.filterUnsuppressed(allCleanTracks, directPenalties)
+        if (cleanTracks.isEmpty()) {
+            return DiscoverFeed(insights = insights)
         }
 
         val cap = maxTracksPerSection.coerceIn(3, 20)
@@ -134,12 +144,13 @@ internal class DiscoverFeedGenerator(
             primaryMoodById[t.id] = cached?.primaryMood ?: vec.maxByOrNull { it.value }?.key ?: "calm"
         }
 
-        val insights = RecommendationCore.computeListeningInsights(cleanTracks, totalListeningMs)
         val moodPlaylists = LocalMoodAndAffinityEngine.buildMoodSmartPlaylists(
             tracks = cleanTracks,
             nowMs = nowMs,
             localHourOfDay = localHourOfDay,
-            maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE
+            maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+            historyProfile = activeHistoryProfile,
+            feedbackPenalties = softPenalties
         ).toStableList()
         val routineMixes = RoutineMixCurator.buildRoutineMixes(
             libraryTracks = cleanTracks,
@@ -149,7 +160,8 @@ internal class DiscoverFeedGenerator(
             maxTracksPerMix = minOf(cap, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
             engine = engine,
             shuffleNonce = shuffleNonce,
-            historyProfile = activeHistoryProfile
+            historyProfile = activeHistoryProfile,
+            feedbackPenalties = softPenalties
         )
 
         // Compute adaptive per-section target so small libraries still spread cleanly with minimal overlap
@@ -173,7 +185,8 @@ internal class DiscoverFeedGenerator(
             nowMs = nowMs,
             localHourOfDay = localHourOfDay,
             seed = daySeed + 11,
-            targetSize = targetSize
+            targetSize = targetSize,
+            feedbackPenalties = softPenalties
         )
         sections += madeForYou
         madeForYou.tracks.forEach { usedIds.add(it.id) }
@@ -189,7 +202,8 @@ internal class DiscoverFeedGenerator(
             nowMs = nowMs,
             localHourOfDay = localHourOfDay,
             shuffleNonce = shuffleNonce,
-            targetSize = targetSize
+            targetSize = targetSize,
+            feedbackPenalties = softPenalties
         )
         sections += smartMixSection
         smartMixSection.tracks.forEach { usedIds.add(it.id) }
@@ -200,7 +214,8 @@ internal class DiscoverFeedGenerator(
             usedIds = usedIds,
             nowMs = nowMs,
             seed = daySeed + 31,
-            targetSize = targetSize
+            targetSize = targetSize,
+            feedbackPenalties = softPenalties
         )
         sections += rediscover
         rediscover.tracks.forEach { usedIds.add(it.id) }
@@ -211,12 +226,13 @@ internal class DiscoverFeedGenerator(
             usedIds = usedIds,
             nowMs = nowMs,
             seed = daySeed + 47,
-            targetSize = targetSize
+            targetSize = targetSize,
+            feedbackPenalties = softPenalties
         )
         sections += forgottenFavorites
         forgottenFavorites.tracks.forEach { usedIds.add(it.id) }
 
-        // 5. Continue the vibe (matching mood/tempo/artist/genre of anchor with anti-repetition)
+        // 5. Continue the vibe (shared TrackSimilarityScorer with co-completions & feedback penalties)
         val (continueVibe, anchorId, anchorTitle) = buildContinueTheVibe(
             tracks = cleanTracks,
             currentTrackId = currentTrackId,
@@ -226,7 +242,9 @@ internal class DiscoverFeedGenerator(
             moodVecById = moodVecById,
             primaryMoodById = primaryMoodById,
             nowMs = nowMs,
-            targetSize = targetSize
+            targetSize = targetSize,
+            playEvents = playEvents,
+            feedbackPenalties = softPenalties
         )
         sections += continueVibe
         continueVibe.tracks.forEach { usedIds.add(it.id) }
@@ -236,9 +254,11 @@ internal class DiscoverFeedGenerator(
             tracks = cleanTracks,
             usedIds = usedIds,
             skippedSet = skippedSet,
+            nowMs = nowMs,
             seed = daySeed + 73,
             shuffleNonce = shuffleNonce,
-            targetSize = targetSize
+            targetSize = targetSize,
+            feedbackPenalties = softPenalties
         )
         sections += exploreLibrary
 
@@ -427,7 +447,8 @@ internal class DiscoverFeedGenerator(
         nowMs: Long,
         localHourOfDay: Int,
         seed: Int,
-        targetSize: Int
+        targetSize: Int,
+        feedbackPenalties: Map<String, Float>
     ): DiscoverSection {
         val hasHistory = tracks.any {
             it.playCount > 0 || it.completedPlayCount > 0 || it.isFavorite || it.lastPlayedAt > 0L
@@ -442,7 +463,9 @@ internal class DiscoverFeedGenerator(
             tuneConfig = tuneConfig,
             seed = seed,
             excludedIds = usedIds,
-            maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST
+            maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
+            historyProfile = activeHistoryProfile,
+            feedbackPenalties = feedbackPenalties
         )
         val picked = balanced.tracks.ifEmpty { pickDistinctTracks(tracks, usedIds, targetSize) }
 
@@ -461,33 +484,9 @@ internal class DiscoverFeedGenerator(
             )
         }
 
-        val artistAffinity = HashMap<String, Double>()
-        val genreAffinity = HashMap<String, Double>()
-        for (t in tracks) {
-            val weight = t.playCount.coerceAtLeast(0).toDouble() +
-                (t.completedPlayCount.coerceAtLeast(0) * 2.0) +
-                (if (t.isFavorite) 4.0 else 0.0) -
-                (t.skipCount.coerceAtLeast(0) * 1.2)
-            if (weight > 0.0) {
-                val aKey = t.artist.trim().lowercase(Locale.ROOT)
-                if (aKey.isNotEmpty() && aKey != "unknown artist") {
-                    artistAffinity[aKey] = (artistAffinity[aKey] ?: 0.0) + weight
-                }
-                val gKey = t.genre.trim().lowercase(Locale.ROOT)
-                if (gKey.isNotEmpty()) {
-                    genreAffinity[gKey] = (genreAffinity[gKey] ?: 0.0) + weight
-                }
-            }
-        }
-
-        val topArtistDisplay = tracks
-            .filter { it.artist.isNotBlank() && !it.artist.equals("Unknown Artist", ignoreCase = true) }
-            .maxByOrNull { artistAffinity[it.artist.trim().lowercase(Locale.ROOT)] ?: 0.0 }
-            ?.artist
-        val topGenreDisplay = tracks
-            .filter { it.genre.isNotBlank() }
-            .maxByOrNull { genreAffinity[it.genre.trim().lowercase(Locale.ROOT)] ?: 0.0 }
-            ?.genre
+        val madeForYouInsights = RecommendationCore.computeListeningInsights(tracks, 0L)
+        val topArtistDisplay = madeForYouInsights.topArtist.takeIf { it.isNotBlank() }
+        val topGenreDisplay = madeForYouInsights.topGenre.takeIf { it.isNotBlank() }
 
         val isLateNight = localHourOfDay >= 21 || localHourOfDay <= 4
         val subtitle = when {
@@ -554,7 +553,8 @@ internal class DiscoverFeedGenerator(
         nowMs: Long,
         localHourOfDay: Int,
         shuffleNonce: Int,
-        targetSize: Int
+        targetSize: Int,
+        feedbackPenalties: Map<String, Float>
     ): Pair<DiscoverSection, MusicIntelligenceOutput> {
         val unusedPool = tracks.filter { it.id !in usedIds }
         val candidatePool = if (unusedPool.size >= minOf(targetSize, 4)) unusedPool else tracks
@@ -586,7 +586,8 @@ internal class DiscoverFeedGenerator(
             excludedTrackIds = usedIds,
             rotationSeed = if (shuffleNonce > 0) shuffleNonce.toLong() else null,
             targetSize = targetSize.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
-            historyProfile = activeHistoryProfile
+            historyProfile = activeHistoryProfile,
+            feedbackPenalties = feedbackPenalties
         )
 
         val lookup = tracks.associateBy { it.id }
@@ -638,7 +639,8 @@ internal class DiscoverFeedGenerator(
         usedIds: Set<String>,
         nowMs: Long,
         seed: Int,
-        targetSize: Int
+        targetSize: Int,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): DiscoverSection {
         val rng = Random(seed)
         val staleOrUnplayed = tracks.filter { t ->
@@ -652,7 +654,8 @@ internal class DiscoverFeedGenerator(
                     Triple(t, unplayedRank, rng.nextDouble())
                 }
                 .sortedWith(
-                    compareBy<Triple<Track, Int, Double>> { it.first.skipCount.coerceAtLeast(0) }
+                    compareBy<Triple<Track, Int, Double>> { (feedbackPenalties[it.first.id] ?: 0f).coerceAtLeast(0f) }
+                        .thenBy { it.first.skipCount.coerceAtLeast(0) }
                         .thenBy { it.second }
                         .thenBy { it.first.lastPlayedAt }
                         .thenBy { it.third }
@@ -663,7 +666,8 @@ internal class DiscoverFeedGenerator(
             tracks
                 .map { it to rng.nextDouble() }
                 .sortedWith(
-                    compareBy<Pair<Track, Double>> { it.first.lastPlayedAt }
+                    compareBy<Pair<Track, Double>> { (feedbackPenalties[it.first.id] ?: 0f).coerceAtLeast(0f) }
+                        .thenBy { it.first.lastPlayedAt }
                         .thenBy { it.first.skipCount.coerceAtLeast(0) }
                         .thenBy { it.first.playCount }
                         .thenBy { it.second }
@@ -707,7 +711,8 @@ internal class DiscoverFeedGenerator(
         usedIds: Set<String>,
         nowMs: Long,
         seed: Int,
-        targetSize: Int
+        targetSize: Int,
+        feedbackPenalties: Map<String, Float>
     ): DiscoverSection {
         val rng = Random(seed)
         val playedTracks = tracks.filter { it.playCount > 0 || it.completedPlayCount > 0 }
@@ -748,8 +753,9 @@ internal class DiscoverFeedGenerator(
                     val favBoost = if (t.isFavorite) 1.38 else 1.0
                     val compBoost = 1.0 + breakdown.completionSignal.coerceAtLeast(0f).toDouble()
                     val skipDampen = (1.0 - breakdown.skipPenalty.toDouble() * 0.75).coerceAtLeast(0.25)
+                    val fbDampen = (1.0 - (feedbackPenalties[t.id] ?: 0f).toDouble() * 0.65).coerceAtLeast(0.2)
                     val safePlays = maxOf(t.playCount, t.completedPlayCount).coerceAtLeast(0).toDouble()
-                    val score = safeFinite(ln(safePlays + 1.0) * ln(ageDays + 2.0) * favBoost * compBoost * skipDampen)
+                    val score = safeFinite(ln(safePlays + 1.0) * ln(ageDays + 2.0) * favBoost * compBoost * skipDampen * fbDampen)
                     RankedTrack(t, score, rng.nextDouble(0.0, 0.01))
                 }.sortedWith(
                     compareByDescending<RankedTrack> { it.score }
@@ -835,7 +841,9 @@ internal class DiscoverFeedGenerator(
         moodVecById: Map<String, Map<String, Double>>,
         primaryMoodById: Map<String, String>,
         nowMs: Long,
-        targetSize: Int
+        targetSize: Int,
+        playEvents: List<PlayEventRecord>,
+        feedbackPenalties: Map<String, Float>
     ): Triple<DiscoverSection, String?, String?> {
         val anchor = currentTrackId?.let { id -> tracks.firstOrNull { it.id == id } }
             ?: tracks.filter { it.lastPlayedAt > 0L }.maxByOrNull { it.lastPlayedAt }
@@ -854,42 +862,25 @@ internal class DiscoverFeedGenerator(
                 null
             )
 
-        val anchorBpm = bpmById[anchor.id] ?: 0
         val anchorMoodVec = moodVecById[anchor.id].orEmpty()
         val anchorMood = primaryMoodById[anchor.id] ?: "calm"
-        val anchorArtist = anchor.artist.trim().lowercase(Locale.ROOT)
-        val anchorGenre = anchor.genre.trim().lowercase(Locale.ROOT)
-        val anchorLanguage = anchor.language?.trim()?.takeIf {
-            SongLanguageDetector.isConcreteLanguage(it) &&
-                !it.equals(SongLanguageDetector.LANGUAGE_INSTRUMENTAL, ignoreCase = true)
-        }
+        val coCounts = SessionCoCompletionAnalyzer.computeCoCompletionCounts(anchor.id, playEvents)
 
         val others = tracks.filterNot { it.id == anchor.id }.ifEmpty { tracks }
         val scored = others.map { t ->
-            val tBpm = bpmById[t.id] ?: 0
-            val bpmScore = if (anchorBpm > 0 && tBpm > 0) {
-                val bpmDelta = abs(tBpm - anchorBpm)
-                (1.0 - (bpmDelta / 60.0)).coerceIn(0.0, 1.0)
-            } else {
-                0.0
-            }
-            val moodSim = engine.moodSimilarity(anchorMoodVec, moodVecById[t.id].orEmpty())
-            val sameGenre = anchorGenre.isNotEmpty() && t.genre.trim().lowercase(Locale.ROOT) == anchorGenre
-            val sameArtist = anchorArtist.isNotEmpty() &&
-                anchorArtist != "unknown artist" &&
-                t.artist.trim().lowercase(Locale.ROOT) == anchorArtist
-            val sameLanguage = anchorLanguage != null &&
-                t.language?.trim()?.equals(anchorLanguage, ignoreCase = true) == true
-
+            val moodSim = engine.moodSimilarity(anchorMoodVec, moodVecById[t.id].orEmpty()).toFloat()
+            val similarity = TrackSimilarityScorer.score(
+                seedTrack = anchor,
+                candidate = t,
+                coCompletionCount = coCounts[t.id] ?: 0,
+                feedbackPenalty = feedbackPenalties[t.id] ?: 0f,
+                moodVectorSimilarity = moodSim
+            )
             val breakdown = affinityBreakdown(t, nowMs, skippedSet)
             val score = safeFinite(
-                moodSim * 0.34 +
-                    bpmScore * 0.24 +
-                    (if (sameGenre) 0.26 else 0.0) +
-                    (if (sameArtist) 0.20 else 0.0) +
-                    (if (sameLanguage) 0.12 else 0.0) +
-                    breakdown.completionSignal.toDouble() * 0.25 +
-                    breakdown.recencyAdjustment.toDouble() * 0.55 -
+                similarity.toDouble() +
+                    breakdown.completionSignal.toDouble() * 0.22 +
+                    breakdown.recencyAdjustment.toDouble() * 0.45 -
                     breakdown.skipPenalty.toDouble() * 0.65
             )
             RankedTrack(t, score, 0.0)
@@ -901,18 +892,12 @@ internal class DiscoverFeedGenerator(
         val picked = pickDistinctTracks(scored, usedIds, targetSize, fallbackPool = others)
 
         val cues = picked.associate { t ->
-            val tBpm = bpmById[t.id] ?: 0
-            val cue = when {
-                anchorArtist.isNotEmpty() && anchorArtist != "unknown artist" &&
-                    t.artist.trim().lowercase(Locale.ROOT) == anchorArtist -> "Same artist"
-                anchorGenre.isNotEmpty() &&
-                    t.genre.trim().lowercase(Locale.ROOT) == anchorGenre -> t.genre
-                anchorLanguage != null &&
-                    t.language?.trim()?.equals(anchorLanguage, ignoreCase = true) == true -> anchorLanguage
-                anchorBpm > 0 && tBpm > 0 && abs(tBpm - anchorBpm) <= 12 -> "$tBpm BPM match"
-                else -> "${(primaryMoodById[t.id] ?: anchorMood).replaceFirstChar { it.uppercase() }} vibe"
-            }
-            t.id to cue
+            t.id to RecommendationReasonBuilder.buildReason(
+                track = t,
+                seedTrack = anchor,
+                coCompletionCount = coCounts[t.id] ?: 0,
+                nowMs = nowMs
+            )
         }
 
         val anchorDisplayTitle = anchor.title.ifBlank { "Untitled Track" }
@@ -933,9 +918,11 @@ internal class DiscoverFeedGenerator(
         tracks: List<Track>,
         usedIds: Set<String>,
         skippedSet: Set<String>,
+        nowMs: Long,
         seed: Int,
         shuffleNonce: Int,
-        targetSize: Int
+        targetSize: Int,
+        feedbackPenalties: Map<String, Float>
     ): DiscoverSection {
         val rng = Random(seed)
         val unused = tracks.filter { it.id !in usedIds }
@@ -943,7 +930,7 @@ internal class DiscoverFeedGenerator(
 
         val genres = workingPool
             .map { it.genre.trim() }
-            .filter { it.isNotBlank() && !it.equals("Audio", ignoreCase = true) }
+            .filter { RecommendationCore.isEligibleInsightGenre(it) }
             .groupingBy { it }
             .eachCount()
             .entries
@@ -980,11 +967,12 @@ internal class DiscoverFeedGenerator(
             ) 0.18 else 0.0
             val hiFiGemBonus = if (t.isHiFi) 0.08 else 0.0
             val unusedBonus = if (t.id !in usedIds) 0.22 else 0.0
-            val skipPenalty = affinityBreakdown(t, 0L, skippedSet).skipPenalty.toDouble() * 0.85
+            val skipPenalty = affinityBreakdown(t, nowMs, skippedSet).skipPenalty.toDouble() * 0.85
+            val feedbackPenalty = (feedbackPenalties[t.id] ?: 0f).toDouble() * RecommendationCore.FEEDBACK_PENALTY_SCALE
 
             RankedTrack(
                 track = t,
-                score = safeFinite(lowPlayBonus + underplayedAlbumBonus + genreSpotlightBonus + hiFiGemBonus + unusedBonus - skipPenalty),
+                score = safeFinite(lowPlayBonus + underplayedAlbumBonus + genreSpotlightBonus + hiFiGemBonus + unusedBonus - skipPenalty - feedbackPenalty),
                 tieBreaker = rng.nextDouble(0.0, 0.08)
             )
         }.sortedWith(

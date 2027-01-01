@@ -533,7 +533,9 @@ object LocalMoodAndAffinityEngine {
         seed: Int = 0,
         excludedIds: Set<String> = emptySet(),
         maxPerArtist: Int = MAX_SONGS_PER_ARTIST,
-        signals: List<PlaybackSignal> = emptyList()
+        signals: List<PlaybackSignal> = emptyList(),
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): BalancedMixResult {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty() || targetSize <= 0) {
@@ -568,7 +570,9 @@ object LocalMoodAndAffinityEngine {
             rotationSeed = if (seed != 0) seed.toLong() else null,
             rotationWeight = if (seed != 0) 0.03f else 0f,
             maxPerArtist = maxPerArtist.coerceAtLeast(1),
-            strictArtistCap = true
+            strictArtistCap = true,
+            historyProfile = historyProfile,
+            feedbackPenalties = feedbackPenalties
         )
         val byId = clean.associateBy { it.id }
         val resolved = result.trackIds.mapNotNull { byId[it] }
@@ -590,7 +594,9 @@ object LocalMoodAndAffinityEngine {
         nowMs: Long = System.currentTimeMillis(),
         localHourOfDay: Int = currentLocalHour(nowMs),
         maxTracksPerMood: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
-        signals: List<PlaybackSignal> = emptyList()
+        signals: List<PlaybackSignal> = emptyList(),
+        historyProfile: ListeningHistoryProfile? = null,
+        feedbackPenalties: Map<String, Float> = emptyMap()
     ): List<MoodSmartPlaylist> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return emptyList()
@@ -600,7 +606,9 @@ object LocalMoodAndAffinityEngine {
             signals = signals,
             nowMs = nowMs,
             timeOfDay = TimeOfDayCategory.fromHour(localHourOfDay),
-            maxTracksPerMood = maxTracksPerMood
+            maxTracksPerMood = maxTracksPerMood,
+            historyProfile = historyProfile,
+            feedbackPenalties = feedbackPenalties
         )
     }
 

@@ -1,14 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="database" path="cadence_library.db" />
+        <exclude domain="database" path="cadence_library.db-wal" />
+        <exclude domain="database" path="cadence_library.db-shm" />
+        <exclude domain="database" path="cadence_library.db-journal" />
+        <exclude domain="file" path="datastore" />
         <exclude domain="sharedpref" path="cadence_widget_prefs.xml" />
         <exclude domain="file" path="cadence_artwork" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="database" path="cadence_library.db" />
+        <exclude domain="database" path="cadence_library.db-wal" />
+        <exclude domain="database" path="cadence_library.db-shm" />
+        <exclude domain="database" path="cadence_library.db-journal" />
+        <exclude domain="file" path="datastore" />
         <exclude domain="sharedpref" path="cadence_widget_prefs.xml" />
         <exclude domain="file" path="cadence_artwork" />
     </device-transfer>

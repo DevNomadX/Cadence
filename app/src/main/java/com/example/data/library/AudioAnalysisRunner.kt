@@ -127,17 +127,15 @@ class AudioAnalysisRunner(
                             return@withContext AudioAnalysisBatchSummary(analyzed, skippedBad, reason)
                         }
 
-                        val (result, isTransientPermissionError) = try {
+                        val (result, isTransientError) = try {
                             decoder.analyze(entity) to false
                         } catch (ce: CancellationException) {
                             throw ce
-                        } catch (_: SecurityException) {
+                        } catch (_: Exception) {
                             null to true
-                        } catch (_: Throwable) {
-                            null to false
                         }
 
-                        if (isTransientPermissionError) {
+                        if (isTransientError) {
                             yield()
                             continue
                         }

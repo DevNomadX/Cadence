@@ -52,6 +52,10 @@ class RecommendationSnapshotRepository(
      * - Otherwise computes up to 6 distinct track IDs via [RecommendationCore], persists them
      *   immutably under [dateKey], and returns the resolved tracks.
      */
+    @Deprecated(
+        message = "Bypasses track_feedback and historyProfile pre-lock threading; use ensureDailyPicksLocked() instead.",
+        replaceWith = ReplaceWith("ensureDailyPicksLocked(dateKey, eligibleTracks, nowMs = nowMs, signals = signals)")
+    )
     suspend fun getOrGenerateDailyPicks(
         dateKey: String,
         nowMs: Long = System.currentTimeMillis(),
@@ -116,39 +120,51 @@ class RecommendationSnapshotRepository(
         eligibleTracks: List<Track>,
         epochDay: Long = currentLocalEpochDay(),
         nowMs: Long = System.currentTimeMillis(),
-        signals: List<PlaybackSignal> = emptyList()
+        signals: List<PlaybackSignal> = emptyList(),
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        refreshNonce: Int = 0,
+        engine: MusicIntelligenceEngine = MusicIntelligenceEngine()
     ): List<Track> = withContext(ioDispatcher) {
         if (eligibleTracks.isEmpty()) return@withContext emptyList()
-        val eligibleIds = eligibleTracks.mapTo(HashSet(eligibleTracks.size * 2)) { it.id }
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val unsuppressedEligible = TrackFeedbackDecay.filterUnsuppressed(eligibleTracks, directPenalties)
+        if (unsuppressedEligible.isEmpty()) return@withContext emptyList()
 
-        if (snapshotDao.hasDailyPicksSnapshot(dateKey)) {
-            val rawIds = snapshotDao.getRawDailyPicksTrackIds(dateKey)
+        val effectiveDateKey = if (refreshNonce <= 0) dateKey else "$dateKey:r$refreshNonce"
+        val eligibleIds = unsuppressedEligible.mapTo(HashSet(unsuppressedEligible.size * 2)) { it.id }
+
+        if (snapshotDao.hasDailyPicksSnapshot(effectiveDateKey)) {
+            val rawIds = snapshotDao.getRawDailyPicksTrackIds(effectiveDateKey)
+            val containsSuppressed = rawIds.any { TrackFeedbackDecay.isActivelySuppressed(it, directPenalties) }
             val shouldRegenerateShort = rawIds.size < RecommendationCore.DAILY_PICKS_MAX_SIZE &&
-                eligibleTracks.size > rawIds.size
-            if (!shouldRegenerateShort) {
-                return@withContext snapshotDao.getDailyPicksTracksOnce(dateKey)
+                unsuppressedEligible.size > rawIds.size
+            if (!shouldRegenerateShort && !containsSuppressed) {
+                return@withContext snapshotDao.getDailyPicksTracksOnce(effectiveDateKey)
                     .map { it.toDomain() }
                     .filter { it.id in eligibleIds }
             }
-            snapshotDao.deleteDailyPicksSnapshot(dateKey)
+            snapshotDao.deleteDailyPicksSnapshot(effectiveDateKey)
         }
 
         val generated = withContext(computeDispatcher) {
-            RecommendationCore.generateDailyPicks(
+            engine.buildDailyPicks(
                 tracks = eligibleTracks,
                 signals = signals,
                 nowMs = nowMs,
                 timeOfDay = TimeOfDayCategory.AFTERNOON,
                 epochDay = epochDay,
-                targetSize = RecommendationCore.DAILY_PICKS_MAX_SIZE
+                targetSize = RecommendationCore.DAILY_PICKS_MAX_SIZE,
+                historyProfile = historyProfile,
+                feedback = feedback
             )
         }
         snapshotDao.lockDailyPicksIfAbsent(
-            dateKey = dateKey,
+            dateKey = effectiveDateKey,
             trackIds = generated.trackIds,
             createdAtMs = nowMs
         )
-        snapshotDao.getDailyPicksTracksOnce(dateKey)
+        snapshotDao.getDailyPicksTracksOnce(effectiveDateKey)
             .map { it.toDomain() }
             .filter { it.id in eligibleIds }
     }
@@ -169,6 +185,10 @@ class RecommendationSnapshotRepository(
      * - Otherwise computes up to 10 distinct track IDs via [RecommendationCore], persists them
      *   immutably under [sessionId], and returns the resolved tracks.
      */
+    @Deprecated(
+        message = "Bypasses track_feedback and historyProfile pre-lock threading; use ensureSessionLocked() or createLockedTunedSession() instead.",
+        replaceWith = ReplaceWith("createLockedTunedSession(sessionId, contextKey, eligibleTracks, tuneConfig, nowMs = nowMs, timeOfDay = timeOfDay, signals = signals)")
+    )
     suspend fun getOrCreateSessionSnapshot(
         sessionId: String,
         contextKey: String,
@@ -211,25 +231,27 @@ class RecommendationSnapshotRepository(
         contextKey: String,
         candidateTrackIds: List<String>,
         eligibleTrackIds: Set<String>? = null,
+        suppressedTrackIds: Set<String> = emptySet(),
         nowMs: Long = System.currentTimeMillis()
     ): List<Track> = withContext(ioDispatcher) {
         val capped = candidateTrackIds
             .asSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && it !in suppressedTrackIds }
             .distinct()
             .take(RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE)
             .toList()
         if (snapshotDao.hasSessionSnapshot(sessionId)) {
             val rawIds = snapshotDao.getRawSessionTrackIds(sessionId)
+            val containsSuppressed = suppressedTrackIds.isNotEmpty() && rawIds.any { it in suppressedTrackIds }
             val shouldRegenerateShort = rawIds.size < RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE &&
                 capped.size > rawIds.size
-            if (!shouldRegenerateShort) {
+            if (!shouldRegenerateShort && !containsSuppressed) {
                 val existing = snapshotDao.getSessionTracksOnce(sessionId).map { it.toDomain() }
                 return@withContext if (eligibleTrackIds != null) {
-                    existing.filter { it.id in eligibleTrackIds }
+                    existing.filter { it.id in eligibleTrackIds && it.id !in suppressedTrackIds }
                 } else {
-                    existing
+                    existing.filterNot { it.id in suppressedTrackIds }
                 }
             }
             snapshotDao.deleteSessionSnapshot(sessionId)
@@ -244,9 +266,9 @@ class RecommendationSnapshotRepository(
         )
         val locked = snapshotDao.getSessionTracksOnce(sessionId).map { it.toDomain() }
         if (eligibleTrackIds != null) {
-            locked.filter { it.id in eligibleTrackIds }
+            locked.filter { it.id in eligibleTrackIds && it.id !in suppressedTrackIds }
         } else {
-            locked
+            locked.filterNot { it.id in suppressedTrackIds }
         }
     }
 
@@ -265,10 +287,15 @@ class RecommendationSnapshotRepository(
         timeOfDay: TimeOfDayCategory = TimeOfDayCategory.fromHour(
             LocalMoodAndAffinityEngine.currentLocalHour(nowMs)
         ),
-        signals: List<PlaybackSignal> = emptyList()
+        signals: List<PlaybackSignal> = emptyList(),
+        historyProfile: ListeningHistoryProfile? = null,
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        engine: MusicIntelligenceEngine = MusicIntelligenceEngine()
     ): Pair<List<Track>, MusicIntelligenceOutput> = withContext(ioDispatcher) {
         val clean = eligibleTracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
-        if (clean.isEmpty()) {
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val unsuppressed = TrackFeedbackDecay.filterUnsuppressed(clean, directPenalties)
+        if (unsuppressed.isEmpty()) {
             val emptyOutput = RecommendationCore.buildTunedSmartMixOutput(
                 orderedTracks = emptyList(),
                 scoresByTrackId = emptyMap(),
@@ -279,16 +306,18 @@ class RecommendationSnapshotRepository(
             return@withContext emptyList<Track>() to emptyOutput
         }
 
-        val generated = withContext(computeDispatcher) {
-            RecommendationCore.generateSessionMix(
-                tracks = clean,
-                signals = signals,
-                nowMs = nowMs,
-                timeOfDay = timeOfDay,
+        val (generated, _) = withContext(computeDispatcher) {
+            engine.buildSmartMixSession(
+                eligibleTracks = clean,
                 tuneConfig = tuneConfig,
                 seedTrackId = seedTrackId,
                 excludedTrackIds = excludedTrackIds,
-                targetSize = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE
+                signals = signals,
+                nowMs = nowMs,
+                timeOfDay = timeOfDay,
+                targetSize = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+                historyProfile = historyProfile,
+                feedback = feedback
             )
         }
         snapshotDao.lockSessionIfAbsent(
@@ -297,11 +326,11 @@ class RecommendationSnapshotRepository(
             trackIds = generated.trackIds,
             createdAtMs = nowMs
         )
-        val eligibleIds = clean.mapTo(HashSet(clean.size * 2)) { it.id }
+        val eligibleIds = unsuppressed.mapTo(HashSet(unsuppressed.size * 2)) { it.id }
         val lockedTracks = snapshotDao.getSessionTracksOnce(sessionId)
             .map { it.toDomain() }
             .filter { it.id in eligibleIds }
-        val seedTrack = seedTrackId?.let { id -> clean.firstOrNull { it.id == id } }
+        val seedTrack = seedTrackId?.let { id -> unsuppressed.firstOrNull { it.id == id } }
         val output = withContext(computeDispatcher) {
             RecommendationCore.buildTunedSmartMixOutput(
                 orderedTracks = lockedTracks,
@@ -340,6 +369,7 @@ class RecommendationSnapshotRepository(
         dateKey: String,
         routineMixes: List<RoutineMix>,
         eligibleTrackIds: Set<String>? = null,
+        suppressedTrackIds: Set<String> = emptySet(),
         refreshNonce: Int = 0,
         nowMs: Long = System.currentTimeMillis()
     ): List<RoutineMix> = withContext(ioDispatcher) {
@@ -353,6 +383,7 @@ class RecommendationSnapshotRepository(
                 contextKey = "routine_${mix.type.id}",
                 candidateTrackIds = mix.tracks.map { it.id },
                 eligibleTrackIds = eligibleTrackIds,
+                suppressedTrackIds = suppressedTrackIds,
                 nowMs = nowMs
             )
             if (lockedTracks.isEmpty()) null else mix.copy(tracks = lockedTracks.toStableList())

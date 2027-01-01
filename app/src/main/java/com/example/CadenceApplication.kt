@@ -9,6 +9,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.data.PreferencesRepository
+import com.example.data.library.LibraryRepository
 import com.example.ui.theme.toAppCompatNightMode
 import java.io.File
 
@@ -19,6 +20,14 @@ import java.io.File
  * - 32 MB disk cache cap to prevent unbounded cache growth
  */
 class CadenceApplication : Application(), ImageLoaderFactory {
+
+    val preferencesRepository: PreferencesRepository by lazy {
+        PreferencesRepository(applicationContext)
+    }
+
+    val libraryRepository: LibraryRepository by lazy {
+        LibraryRepository(applicationContext, preferencesRepository)
+    }
 
     override fun onCreate() {
         super.onCreate()

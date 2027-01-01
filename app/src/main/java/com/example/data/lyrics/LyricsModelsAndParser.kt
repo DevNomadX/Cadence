@@ -115,6 +115,23 @@ object LyricsParser {
     private const val DEFAULT_FINAL_WORD_DURATION_MS = 850L
     private const val MAX_INFERRED_WORD_DURATION_MS = 3_500L
     private const val MIN_WORD_DURATION_MS = 80L
+    internal const val MAX_TIMESTAMPS_PER_LINE = 16
+    internal const val MAX_TOTAL_WORDS = 20_000
+
+    private data class WordTemplate(
+        val text: String,
+        val rawStartMs: Long,
+        val rawEndMs: Long?
+    )
+
+    private data class LineTemplate(
+        val rawLineTsMs: Long,
+        val rawExplicitEndMs: Long?,
+        val text: String,
+        val words: List<WordTemplate>,
+        val isBackgroundVocal: Boolean,
+        val vocalAgent: String?
+    )
 
     fun parse(
         rawText: String,
@@ -153,6 +170,7 @@ object LyricsParser {
         val timedLines = ArrayList<LyricLine>()
         val plainLines = ArrayList<LyricLine>()
         var lastPlainWasBlank = true
+        var totalWords = 0
 
         cleaned.lineSequence().forEach { rawLine ->
             val trimmed = rawLine.trim()
@@ -169,22 +187,37 @@ object LyricsParser {
 
             val lineMatches = LINE_TIMESTAMP_REGEX.findAll(trimmed).toList()
             if (lineMatches.isNotEmpty()) {
-                val rawTimestamps = lineMatches.map { match -> parseTimestampMatch(match) }
+                val cappedMatches = if (lineMatches.size > MAX_TIMESTAMPS_PER_LINE) {
+                    lineMatches.take(MAX_TIMESTAMPS_PER_LINE)
+                } else {
+                    lineMatches
+                }
+                val rawTimestamps = cappedMatches.map { match -> parseTimestampMatch(match) }
                 val bodyRaw = LINE_TIMESTAMP_REGEX.replace(trimmed, "").trim()
                 if (bodyRaw.isEmpty()) return@forEach
 
                 val firstRawTs = rawTimestamps.first()
+                val remainingWordBudget = (MAX_TOTAL_WORDS - totalWords).coerceAtLeast(0)
+                val template = parseTimedLineTemplate(
+                    bodyRaw = bodyRaw,
+                    rawLineTsMs = firstRawTs,
+                    maxWords = remainingWordBudget
+                ) ?: return@forEach
+
                 for (rawLineTs in rawTimestamps) {
                     val shiftFromFirst = rawLineTs - firstRawTs
-                    val adjustedLineTs = applyOffset(rawLineTs, globalOffsetMs)
-                    val parsedLine = parseTimedLineBody(
-                        bodyRaw = bodyRaw,
-                        lineTimestampMs = adjustedLineTs,
+                    val includeWords = template.words.isNotEmpty() &&
+                        totalWords + template.words.size <= MAX_TOTAL_WORDS
+                    val materialized = materializeLine(
+                        template = template,
+                        rawLineTsMs = rawLineTs,
                         wordShiftMs = shiftFromFirst,
-                        globalOffsetMs = globalOffsetMs
+                        globalOffsetMs = globalOffsetMs,
+                        includeWords = includeWords
                     )
-                    if (parsedLine != null) {
-                        timedLines += parsedLine
+                    timedLines += materialized
+                    if (includeWords) {
+                        totalWords += materialized.words.size
                     }
                 }
             } else {
@@ -256,43 +289,60 @@ object LyricsParser {
         }
     }
 
-    private fun parseTimedLineBody(
+    private fun parseTimedLineTemplate(
         bodyRaw: String,
-        lineTimestampMs: Long,
-        wordShiftMs: Long,
-        globalOffsetMs: Long
-    ): LyricLine? {
+        rawLineTsMs: Long,
+        maxWords: Int
+    ): LineTemplate? {
         val (vocalAgent, isBg, bodyWithoutAgent) = extractVocalPrefix(bodyRaw)
-        val wordMatches = WORD_TIMESTAMP_REGEX.findAll(bodyWithoutAgent).toList()
-
-        if (wordMatches.isEmpty()) {
+        if (maxWords <= 0) {
             val cleanText = sanitizeFallbackText(bodyWithoutAgent)
             if (cleanText.isEmpty()) return null
-            return LyricLine(
-                timestampMs = lineTimestampMs,
+            return LineTemplate(
+                rawLineTsMs = rawLineTsMs,
+                rawExplicitEndMs = null,
                 text = cleanText,
+                words = emptyList(),
                 isBackgroundVocal = isBg,
                 vocalAgent = vocalAgent
             )
         }
 
-        val rawWords = ArrayList<LyricWord>(wordMatches.size + 1)
-        var explicitEndTimestampMs: Long? = null
+        val wordMatches = WORD_TIMESTAMP_REGEX.findAll(bodyWithoutAgent)
+            .take(maxWords + 1)
+            .toList()
 
-        // Any text appearing before the very first inline <mm:ss.xxx> tag uses the line's timestamp
-        val leadingSegment = cleanWordSegment(bodyWithoutAgent.substring(0, wordMatches.first().range.first))
-        if (leadingSegment.isNotBlank()) {
-            val firstWordTs = applyOffset(parseTimestampMatch(wordMatches.first()) + wordShiftMs, globalOffsetMs)
-            rawWords += LyricWord(
-                text = leadingSegment.trimStart(),
-                startTimeMs = lineTimestampMs,
-                endTimeMs = firstWordTs.takeIf { it > lineTimestampMs }
+        if (wordMatches.isEmpty()) {
+            val cleanText = sanitizeFallbackText(bodyWithoutAgent)
+            if (cleanText.isEmpty()) return null
+            return LineTemplate(
+                rawLineTsMs = rawLineTsMs,
+                rawExplicitEndMs = null,
+                text = cleanText,
+                words = emptyList(),
+                isBackgroundVocal = isBg,
+                vocalAgent = vocalAgent
             )
         }
 
+        val rawWords = ArrayList<WordTemplate>(minOf(wordMatches.size + 1, maxWords))
+        var explicitEndRawMs: Long? = null
+
+        // Any text appearing before the very first inline <mm:ss.xxx> tag uses the line's timestamp
+        val leadingSegment = cleanWordSegment(bodyWithoutAgent.substring(0, wordMatches.first().range.first))
+        if (leadingSegment.isNotBlank() && rawWords.size < maxWords) {
+            val firstWordRawTs = parseTimestampMatch(wordMatches.first())
+            rawWords += WordTemplate(
+                text = leadingSegment.trimStart(),
+                rawStartMs = rawLineTsMs,
+                rawEndMs = firstWordRawTs.takeIf { it > rawLineTsMs }
+            )
+        }
+
+        var truncatedAtWordCap = false
         for (i in wordMatches.indices) {
             val currentMatch = wordMatches[i]
-            val currentStartMs = applyOffset(parseTimestampMatch(currentMatch) + wordShiftMs, globalOffsetMs)
+            val currentRawStartMs = parseTimestampMatch(currentMatch)
             val segStart = currentMatch.range.last + 1
             val segEnd = if (i + 1 < wordMatches.size) {
                 wordMatches[i + 1].range.first
@@ -304,14 +354,19 @@ object LyricsParser {
 
             if (cleanedSegment.isEmpty()) {
                 // Trailing closing timestamp tag (e.g., "... word<00:08.500>") marks end of previous word/line
-                if (i == wordMatches.lastIndex && rawWords.isNotEmpty()) {
-                    explicitEndTimestampMs = currentStartMs
+                if (i == wordMatches.lastIndex && rawWords.isNotEmpty() && !truncatedAtWordCap) {
+                    explicitEndRawMs = currentRawStartMs
                     val prev = rawWords.last()
                     rawWords[rawWords.lastIndex] = prev.copy(
-                        endTimeMs = currentStartMs.coerceAtLeast(prev.startTimeMs + MIN_WORD_DURATION_MS)
+                        rawEndMs = currentRawStartMs.coerceAtLeast(prev.rawStartMs + MIN_WORD_DURATION_MS)
                     )
                 }
                 continue
+            }
+
+            if (rawWords.size >= maxWords) {
+                truncatedAtWordCap = true
+                break
             }
 
             // Preserve intra-line whitespace for Arabic/Latin spacing, trimming only outer edges of the line
@@ -324,10 +379,10 @@ object LyricsParser {
             }
             if (tokenText.isEmpty()) continue
 
-            rawWords += LyricWord(
+            rawWords += WordTemplate(
                 text = tokenText,
-                startTimeMs = currentStartMs,
-                endTimeMs = null
+                rawStartMs = currentRawStartMs,
+                rawEndMs = null
             )
         }
 
@@ -345,9 +400,11 @@ object LyricsParser {
         if (rawWords.isEmpty()) {
             val fallback = sanitizeFallbackText(bodyWithoutAgent)
             if (fallback.isEmpty()) return null
-            return LyricLine(
-                timestampMs = lineTimestampMs,
+            return LineTemplate(
+                rawLineTsMs = rawLineTsMs,
+                rawExplicitEndMs = null,
                 text = fallback,
+                words = emptyList(),
                 isBackgroundVocal = isBg,
                 vocalAgent = vocalAgent
             )
@@ -357,24 +414,70 @@ object LyricsParser {
         for (i in 0 until rawWords.lastIndex) {
             val current = rawWords[i]
             val next = rawWords[i + 1]
-            if (current.endTimeMs == null) {
+            if (current.rawEndMs == null) {
                 rawWords[i] = current.copy(
-                    endTimeMs = next.startTimeMs.coerceAtLeast(current.startTimeMs + MIN_WORD_DURATION_MS)
+                    rawEndMs = next.rawStartMs.coerceAtLeast(current.rawStartMs + MIN_WORD_DURATION_MS)
                 )
             }
         }
 
-        val joinedText = rawWords.joinToString(separator = "") { it.text }.trim()
+        val joinedText = if (truncatedAtWordCap) {
+            sanitizeFallbackText(bodyWithoutAgent)
+        } else {
+            rawWords.joinToString(separator = "") { it.text }.trim()
+        }
         if (joinedText.isEmpty()) return null
 
-        val effectiveLineTs = minOf(lineTimestampMs, rawWords.first().startTimeMs)
-        return LyricLine(
-            timestampMs = effectiveLineTs,
-            endTimestampMs = explicitEndTimestampMs,
+        return LineTemplate(
+            rawLineTsMs = rawLineTsMs,
+            rawExplicitEndMs = explicitEndRawMs,
             text = joinedText,
-            words = rawWords.toStableList(),
+            words = rawWords,
             isBackgroundVocal = isBg,
             vocalAgent = vocalAgent
+        )
+    }
+
+    private fun materializeLine(
+        template: LineTemplate,
+        rawLineTsMs: Long,
+        wordShiftMs: Long,
+        globalOffsetMs: Long,
+        includeWords: Boolean
+    ): LyricLine {
+        val adjustedLineTs = applyOffset(rawLineTsMs, globalOffsetMs)
+        if (!includeWords || template.words.isEmpty()) {
+            return LyricLine(
+                timestampMs = adjustedLineTs,
+                text = template.text,
+                isBackgroundVocal = template.isBackgroundVocal,
+                vocalAgent = template.vocalAgent
+            )
+        }
+
+        val shiftedWords = ArrayList<LyricWord>(template.words.size)
+        for (word in template.words) {
+            val startMs = applyOffset(word.rawStartMs + wordShiftMs, globalOffsetMs)
+            val endMs = word.rawEndMs?.let { rawEnd ->
+                applyOffset(rawEnd + wordShiftMs, globalOffsetMs)
+            }
+            shiftedWords += LyricWord(
+                text = word.text,
+                startTimeMs = startMs,
+                endTimeMs = endMs
+            )
+        }
+        val adjustedExplicitEnd = template.rawExplicitEndMs?.let { rawEnd ->
+            applyOffset(rawEnd + wordShiftMs, globalOffsetMs)
+        }
+        val effectiveLineTs = minOf(adjustedLineTs, shiftedWords.first().startTimeMs)
+        return LyricLine(
+            timestampMs = effectiveLineTs,
+            endTimestampMs = adjustedExplicitEnd,
+            text = template.text,
+            words = shiftedWords.toStableList(),
+            isBackgroundVocal = template.isBackgroundVocal,
+            vocalAgent = template.vocalAgent
         )
     }
 
@@ -471,6 +574,16 @@ object LyricsParser {
         return hours * 3_600_000L + minutes * 60_000L + seconds * 1_000L + ms
     }
 
-    private fun applyOffset(rawTimestampMs: Long, offsetMs: Long): Long =
-        (rawTimestampMs + offsetMs).coerceAtLeast(0L)
+    internal const val MAX_LRC_OFFSET_MS = 600_000L
+
+    internal fun applyOffset(rawTimestampMs: Long, offsetMs: Long): Long {
+        val safeRaw = rawTimestampMs.coerceAtLeast(0L)
+        val safeOffset = offsetMs.coerceIn(-MAX_LRC_OFFSET_MS, MAX_LRC_OFFSET_MS)
+        val shifted = if (safeOffset > 0L && safeRaw > Long.MAX_VALUE - safeOffset) {
+            Long.MAX_VALUE
+        } else {
+            safeRaw + safeOffset
+        }
+        return shifted.coerceAtLeast(0L)
+    }
 }

@@ -103,7 +103,7 @@ internal fun resolveAppVersionName(context: Context): String {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
         info.versionName?.trim().orEmpty()
-    }.getOrDefault("").ifEmpty { "1.5.0" }
+    }.getOrDefault("").ifEmpty { "1.5.1" }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

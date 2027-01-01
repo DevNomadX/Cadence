@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
 import com.example.data.LanguageShelfItem
@@ -47,6 +48,9 @@ import com.example.data.intelligence.TrackFeedbackDecay
 import com.example.data.intelligence.TrackFeedbackRecord
 import com.example.data.intelligence.currentLocalDayOfWeek
 import com.example.data.intelligence.currentLocalEpochDay
+import com.example.data.recap.ListeningRecapRenderer
+import com.example.data.recap.MonthlyListeningRecap
+import com.example.data.recap.RecapPeriod
 import com.example.data.library.FolderScopeMatcher
 import com.example.data.library.LibraryRepository
 import com.example.data.library.LibrarySearchEngine
@@ -172,6 +176,28 @@ data class DiscoverUiState(
     val moodPlaylists: StableList<MoodSmartPlaylist> = StableList(),
     val anchorTrackTitle: String? = null,
     val insights: ListeningInsights = ListeningInsights(),
+    val weeklyRecap: MonthlyListeningRecap = MonthlyListeningRecap(
+        monthLabel = RecapPeriod.WEEKLY.label,
+        totalListeningFormatted = "< 1m",
+        completedPlays = 0,
+        topArtist = "Various",
+        topGenre = "Local library",
+        topMood = "Balanced",
+        hiFiPercentage = 0,
+        topTracks = emptyList(),
+        period = RecapPeriod.WEEKLY
+    ),
+    val monthlyRecap: MonthlyListeningRecap = MonthlyListeningRecap(
+        monthLabel = RecapPeriod.MONTHLY.label,
+        totalListeningFormatted = "< 1m",
+        completedPlays = 0,
+        topArtist = "Various",
+        topGenre = "Local library",
+        topMood = "Balanced",
+        hiFiPercentage = 0,
+        topTracks = emptyList(),
+        period = RecapPeriod.MONTHLY
+    ),
     val tuneConfig: DiscoverTuneConfig = DiscoverTuneConfig(),
     val isInitialLibraryLoaded: Boolean = true,
     val refreshCount: Int = 0,
@@ -207,7 +233,8 @@ class PlayerViewModel private constructor(
 
     constructor(application: Application) : this(
         application = application,
-        preferencesRepo = PreferencesRepository(application)
+        preferencesRepo = (application as? com.example.CadenceApplication)?.preferencesRepository
+            ?: PreferencesRepository(application)
     )
 
     private constructor(
@@ -216,7 +243,8 @@ class PlayerViewModel private constructor(
     ) : this(
         application = application,
         preferencesRepo = preferencesRepo,
-        libraryRepo = LibraryRepository(application, preferencesRepo),
+        libraryRepo = (application as? com.example.CadenceApplication)?.libraryRepository
+            ?: LibraryRepository(application, preferencesRepo),
         connectPlaybackController = true,
         runStartupSync = true
     )
@@ -229,13 +257,20 @@ class PlayerViewModel private constructor(
 
     val scanState: StateFlow<ScanState> get() = libraryRepo.scanState
 
-    private val _smartPlaylistState = MutableStateFlow(SmartPlaylistUiState())
+    private val initialDiscoveryBalance = PreferencesRepository.readStartupDiscoveryBalance(application)
+    private val _smartPlaylistState = MutableStateFlow(
+        SmartPlaylistUiState(discoveryBalance = initialDiscoveryBalance)
+    )
     val smartPlaylistState: StateFlow<SmartPlaylistUiState> = _smartPlaylistState.asStateFlow()
 
     private val discoverRefreshNonceFlow = MutableStateFlow(
         PreferencesRepository.readStartupDiscoverRefreshNonce(application)
     )
-    private val discoverTuneConfigFlow = MutableStateFlow(DiscoverTuneConfig())
+    private val discoverTuneConfigFlow = MutableStateFlow(
+        DiscoverTuneConfig(discoveryBalance = initialDiscoveryBalance)
+    )
+    private val _isSavingRecap = MutableStateFlow(false)
+    val isSavingRecapState: StateFlow<Boolean> = _isSavingRecap.asStateFlow()
     private val activeTuneSessionIdFlow = MutableStateFlow<String?>(null)
     private val currentEpochDayFlow = MutableStateFlow(currentLocalEpochDay())
     private val currentDateKeyFlow = MutableStateFlow(RecommendationSnapshotRepository.formatDateKey())
@@ -268,6 +303,40 @@ class PlayerViewModel private constructor(
 
     val scanAllFoldersState: StateFlow<Boolean> = preferencesRepo.scanAllFoldersFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val discoveryBalanceState: StateFlow<Float> = preferencesRepo.discoveryBalanceFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), initialDiscoveryBalance)
+
+    val pauseListeningHistoryState: StateFlow<Boolean> = preferencesRepo.pauseListeningHistoryFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000L),
+            PreferencesRepository.readStartupPauseListeningHistory(application)
+        )
+
+    val suppressedTracksState: StateFlow<StableList<Track>> = combine(
+        libraryRepo.trackFeedbackFlow,
+        libraryRepo.allTracksFlow,
+        currentEpochDayFlow
+    ) { feedback, allTracks, _ ->
+        if (feedback.isEmpty() || allTracks.isEmpty()) {
+            return@combine StableList()
+        }
+        val nowMs = System.currentTimeMillis()
+        val penalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
+        val suppressedIds = penalties.keys
+            .filter { TrackFeedbackDecay.isActivelySuppressed(it, penalties) }
+            .toSet()
+        if (suppressedIds.isEmpty()) {
+            StableList()
+        } else {
+            val latestByTrack = feedback.associateBy { it.trackId }
+            allTracks
+                .filter { it.id in suppressedIds }
+                .sortedByDescending { latestByTrack[it.id]?.createdAtMs ?: 0L }
+                .toStableList()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StableList())
 
     val audioSettingsState: StateFlow<AudioSettings> = preferencesRepo.audioSettingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AudioSettings())
@@ -541,12 +610,31 @@ class PlayerViewModel private constructor(
         .map { it.minTrackDurationSec }
         .distinctUntilChanged()
 
+    private data class HomeContextTrigger(
+        val nonce: Int,
+        val feedback: List<TrackFeedbackRecord>,
+        val playEvents: List<PlayEventRecord>
+    )
+
+    private val homeContextTriggerFlow = combine(
+        discoverRefreshNonceFlow,
+        libraryRepo.trackFeedbackFlow,
+        libraryRepo.playEventsFlow
+    ) { nonce, feedback, playEvents ->
+        HomeContextTrigger(
+            nonce = nonce,
+            feedback = feedback,
+            playEvents = playEvents
+        )
+    }.distinctUntilChanged()
+
     val homeState: StateFlow<HomeUiState> = combine(
         libraryRepo.allTracksFlow,
         minDurationForDiscoverFlow,
         currentEpochDayFlow,
-        currentDateKeyFlow
-    ) { rawTracks, minDurSec, epochDay, dateKey ->
+        currentDateKeyFlow,
+        homeContextTriggerFlow
+    ) { rawTracks, minDurSec, epochDay, dateKey, homeCtx ->
         val minDurMs = minDurSec.coerceAtLeast(0) * 1000L
         val eligible = (if (minDurMs > 0L) {
             rawTracks.filter { it.durationMs >= minDurMs }
@@ -557,13 +645,26 @@ class PlayerViewModel private constructor(
             .distinctBy { it.id }
 
         val nowMs = System.currentTimeMillis()
+        val maskById = HashMap<String, Int>(eligible.size * 2)
+        for (t in eligible) {
+            maskById[t.id] = TrackFeatureMatrix.encodeCategoryBitmask(t)
+        }
+        val historyProfile = PlayEventHistoryAnalyzer.buildProfile(
+            events = homeCtx.playEvents,
+            trackCategoryMaskById = maskById,
+            nowMs = nowMs
+        )
 
-        // Lock Daily Picks strictly once per YYYY-MM-DD calendar day (up to 6 distinct tracks)
+        // Lock Daily Picks per calendar day + refresh nonce via MusicIntelligenceEngine with feedback & history
         val dailyPicks = libraryRepo.recommendationSnapshots.ensureDailyPicksLocked(
             dateKey = dateKey,
             eligibleTracks = eligible,
             epochDay = epochDay,
-            nowMs = nowMs
+            nowMs = nowMs,
+            historyProfile = historyProfile,
+            feedback = homeCtx.feedback,
+            refreshNonce = homeCtx.nonce,
+            engine = intelligenceEngine
         ).toStableList()
 
         val recentlyPlayed = eligible
@@ -588,17 +689,24 @@ class PlayerViewModel private constructor(
             )
 
         val eligibleIds = eligible.mapTo(HashSet(eligible.size * 2)) { it.id }
-        val rawMoodCollections = RecommendationCore.buildMoodPlaylists(
+        val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(homeCtx.feedback, nowMs)
+        val suppressedIds = directPenalties.keys
+            .filter { TrackFeedbackDecay.isActivelySuppressed(it, directPenalties) }
+            .toSet()
+        val rawMoodCollections = intelligenceEngine.buildMoodPlaylists(
             tracks = eligible,
             nowMs = nowMs,
-            maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE
+            maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+            historyProfile = historyProfile,
+            feedback = homeCtx.feedback
         )
         val lockedMoodCollections = rawMoodCollections.mapNotNull { moodPl ->
             val lockedTracks = libraryRepo.recommendationSnapshots.ensureSessionLocked(
-                sessionId = "mood:${moodPl.mood.id}:$dateKey:r0",
+                sessionId = "mood:${moodPl.mood.id}:$dateKey:r${homeCtx.nonce}",
                 contextKey = "mood_${moodPl.mood.id}",
                 candidateTrackIds = moodPl.tracks.map { it.id },
                 eligibleTrackIds = eligibleIds,
+                suppressedTrackIds = suppressedIds,
                 nowMs = nowMs
             )
             if (lockedTracks.isEmpty()) null else moodPl.copy(tracks = lockedTracks.toStableList())
@@ -703,6 +811,12 @@ class PlayerViewModel private constructor(
         val tuneSignature = "${tuneConfig.selectedMood.orEmpty()}:${tuneConfig.energyFilter.orEmpty()}:${(tuneConfig.discoveryBalance * 100).toInt()}"
 
         try {
+            val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(filterAndHistory.feedback, nowMs)
+            val suppressedIds = directPenalties.keys
+                .filter { TrackFeedbackDecay.isActivelySuppressed(it, directPenalties) }
+                .toSet()
+            val unsuppressedTracks = TrackFeedbackDecay.filterUnsuppressed(eligibleTracks, directPenalties)
+
             val feed = intelligenceEngine.generateDiscoverFeed(
                 libraryTracks = eligibleTracks,
                 currentTrackId = currentTrackId,
@@ -711,27 +825,21 @@ class PlayerViewModel private constructor(
                 maxTracksPerSection = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
                 tuneConfig = tuneConfig,
                 totalListeningMs = totalListeningMs,
-                historyProfile = historyProfile
+                historyProfile = historyProfile,
+                feedback = filterAndHistory.feedback,
+                playEvents = filterAndHistory.playEvents
             )
-
-            val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(filterAndHistory.feedback, nowMs)
-            val unsuppressedTracks = eligibleTracks.filterNot {
-                TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
-            }
-            val candidatePool = if (unsuppressedTracks.isNotEmpty()) unsuppressedTracks else eligibleTracks
 
             // Lock all Context-Aware Routine Mixes in Room under distinct "${dateKey}_${routineId}" session keys
             val lockedRoutineMixes = libraryRepo.recommendationSnapshots.ensureRoutineMixesLocked(
                 dateKey = dateKey,
                 routineMixes = feed.routineMixes,
                 eligibleTrackIds = eligibleIds,
+                suppressedTrackIds = suppressedIds,
                 refreshNonce = nonce,
                 nowMs = nowMs
             ).map { mix ->
-                val filtered = mix.tracks.filterNot {
-                    TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
-                }
-                mix.copy(tracks = MixFlowSequencer.orderSmoothly(filtered).toStableList())
+                mix.copy(tracks = MixFlowSequencer.orderSmoothly(mix.tracks).toStableList())
             }.filter { it.tracks.isNotEmpty() }.toStableList()
 
             // Lock all Mood Playlists in Room (up to 10 distinct tracks per sessionId)
@@ -741,8 +849,9 @@ class PlayerViewModel private constructor(
                     contextKey = "mood_${moodPl.mood.id}",
                     candidateTrackIds = moodPl.tracks.map { it.id },
                     eligibleTrackIds = eligibleIds,
+                    suppressedTrackIds = suppressedIds,
                     nowMs = nowMs
-                ).filterNot { TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties) }
+                )
                 if (lockedTracks.isEmpty()) {
                     null
                 } else {
@@ -765,16 +874,14 @@ class PlayerViewModel private constructor(
                     contextKey = section.category.id,
                     candidateTrackIds = section.tracks.map { it.id },
                     eligibleTrackIds = eligibleIds,
+                    suppressedTrackIds = suppressedIds,
                     nowMs = nowMs
                 )
-                val visibleTracks = rawLocked.filterNot {
-                    TrackFeedbackDecay.isActivelySuppressed(it.id, directPenalties)
-                }
                 val anchorTrack = feed.anchorTrackId?.let { id ->
-                    candidatePool.firstOrNull { it.id == id } ?: eligibleTracks.firstOrNull { it.id == id }
+                    unsuppressedTracks.firstOrNull { it.id == id } ?: eligibleTracks.firstOrNull { it.id == id }
                 }
                 val orderedTracks = MixFlowSequencer.orderSmoothly(
-                    tracks = visibleTracks,
+                    tracks = rawLocked,
                     anchorTrack = if (section.category == DiscoverCategory.CONTINUE_THE_VIBE) anchorTrack else null
                 )
                 val rebuiltCues = intelligenceEngine.buildTrackCuesForLockedSection(
@@ -793,7 +900,18 @@ class PlayerViewModel private constructor(
                 )
             }.toStableList()
 
-            val liveInsights = RecommendationCore.computeListeningInsights(eligibleTracks, totalListeningMs)
+            val weeklyRecap = intelligenceEngine.buildPeriodRecap(
+                period = RecapPeriod.WEEKLY,
+                playEvents = filterAndHistory.playEvents,
+                tracks = eligibleTracks,
+                nowMs = nowMs
+            )
+            val monthlyRecap = intelligenceEngine.buildPeriodRecap(
+                period = RecapPeriod.MONTHLY,
+                playEvents = filterAndHistory.playEvents,
+                tracks = eligibleTracks,
+                nowMs = nowMs
+            )
 
             DiscoverUiState(
                 allTracks = eligibleTracks.toStableList(),
@@ -801,7 +919,9 @@ class PlayerViewModel private constructor(
                 sections = lockedSections,
                 moodPlaylists = lockedMoodPlaylists,
                 anchorTrackTitle = feed.anchorTrackTitle,
-                insights = liveInsights,
+                insights = feed.insights,
+                weeklyRecap = weeklyRecap,
+                monthlyRecap = monthlyRecap,
                 tuneConfig = tuneConfig,
                 isInitialLibraryLoaded = true,
                 refreshCount = nonce,
@@ -810,14 +930,30 @@ class PlayerViewModel private constructor(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Log.e("PlayerViewModel", "Failed to build Discover feed", t)
+            if (BuildConfig.DEBUG) {
+                Log.e("PlayerViewModel", "Failed to build Discover feed", t)
+            } else {
+                Log.e("PlayerViewModel", "Failed to build Discover feed: ${t.javaClass.simpleName}")
+            }
             DiscoverUiState(
                 allTracks = eligibleTracks.toStableList(),
                 routineMixes = StableList(),
                 sections = StableList(),
                 moodPlaylists = StableList(),
                 anchorTrackTitle = null,
-                insights = RecommendationCore.computeListeningInsights(eligibleTracks, totalListeningMs),
+                insights = intelligenceEngine.buildListeningInsights(eligibleTracks, totalListeningMs),
+                weeklyRecap = intelligenceEngine.buildPeriodRecap(
+                    period = RecapPeriod.WEEKLY,
+                    playEvents = filterAndHistory.playEvents,
+                    tracks = eligibleTracks,
+                    nowMs = nowMs
+                ),
+                monthlyRecap = intelligenceEngine.buildPeriodRecap(
+                    period = RecapPeriod.MONTHLY,
+                    playEvents = filterAndHistory.playEvents,
+                    tracks = eligibleTracks,
+                    nowMs = nowMs
+                ),
                 tuneConfig = tuneConfig,
                 isInitialLibraryLoaded = true,
                 refreshCount = nonce,
@@ -827,7 +963,11 @@ class PlayerViewModel private constructor(
     }
         .flowOn(Dispatchers.Default)
         .catch { t ->
-            Log.e("PlayerViewModel", "Discover stream encountered an error", t)
+            if (BuildConfig.DEBUG) {
+                Log.e("PlayerViewModel", "Discover stream encountered an error", t)
+            } else {
+                Log.e("PlayerViewModel", "Discover stream encountered an error: ${t.javaClass.simpleName}")
+            }
             emit(
                 DiscoverUiState(
                     isInitialLibraryLoaded = true,
@@ -846,6 +986,17 @@ class PlayerViewModel private constructor(
             preferencesRepo.discoverRefreshNonceFlow.collect { persistedNonce ->
                 if (persistedNonce > discoverRefreshNonceFlow.value) {
                     discoverRefreshNonceFlow.value = persistedNonce
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepo.discoveryBalanceFlow.collect { persistedBalance ->
+                val clamped = persistedBalance.coerceIn(0f, 1f)
+                if (kotlin.math.abs(discoverTuneConfigFlow.value.discoveryBalance - clamped) > 0.001f) {
+                    discoverTuneConfigFlow.value = discoverTuneConfigFlow.value.copy(discoveryBalance = clamped)
+                }
+                if (kotlin.math.abs(_smartPlaylistState.value.discoveryBalance - clamped) > 0.001f) {
+                    _smartPlaylistState.value = _smartPlaylistState.value.copy(discoveryBalance = clamped)
                 }
             }
         }
@@ -1293,8 +1444,8 @@ class PlayerViewModel private constructor(
             val appContext = getApplication<Application>()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val text = appContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                        it.readText()
+                    val text = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                        readBoundedUtf8(stream, MAX_M3U_BYTES)
                     } ?: error("Unable to read playlist file")
                     val entries = com.example.data.playlist.M3uPlaylistCodec.parseM3u(text)
                     val library = libraryState.value.allTracks
@@ -1314,8 +1465,12 @@ class PlayerViewModel private constructor(
                     libraryRepo.createPlaylist(playlistName, matchedTracks.map { it.id })
                     showSnackbar("Imported \"$playlistName\" (${matchedTracks.size}/$totalEntries tracks)")
                 }
-            }.onFailure {
-                showSnackbar("Could not import M3U playlist")
+            }.onFailure { err ->
+                if (err is M3uFileTooLargeException) {
+                    showSnackbar("Playlist file is too large (max ${MAX_M3U_BYTES / (1024 * 1024)} MB)")
+                } else {
+                    showSnackbar("Could not import M3U playlist")
+                }
             }
         }
     }
@@ -1342,16 +1497,28 @@ class PlayerViewModel private constructor(
     }
 
     fun saveMonthlyRecapImage() {
+        saveRecapImage(RecapPeriod.MONTHLY)
+    }
+
+    fun saveRecapImage(period: RecapPeriod) {
+        if (_isSavingRecap.value) return
         viewModelScope.launch {
-            val appContext = getApplication<Application>()
-            val insights = discoverState.value.insights
-            val tracks = libraryState.value.allTracks
-            val recap = com.example.data.recap.ListeningRecapRenderer.buildRecap(insights, tracks)
-            val result = com.example.data.recap.ListeningRecapRenderer.saveRecapPng(appContext, recap)
-            result.onSuccess {
-                showSnackbar(appContext.getString(com.example.R.string.recap_saved_toast))
-            }.onFailure {
-                showSnackbar(appContext.getString(com.example.R.string.recap_save_failed))
+            _isSavingRecap.value = true
+            try {
+                val appContext = getApplication<Application>()
+                val state = discoverState.value
+                val recap = when (period) {
+                    RecapPeriod.WEEKLY -> state.weeklyRecap
+                    RecapPeriod.MONTHLY -> state.monthlyRecap
+                }
+                val result = ListeningRecapRenderer.saveRecapPng(appContext, recap)
+                result.onSuccess {
+                    showSnackbar(appContext.getString(com.example.R.string.recap_saved_toast))
+                }.onFailure {
+                    showSnackbar(appContext.getString(com.example.R.string.recap_save_failed))
+                }
+            } finally {
+                _isSavingRecap.value = false
             }
         }
     }
@@ -1633,6 +1800,45 @@ class PlayerViewModel private constructor(
         }
     }
 
+    fun refreshDiscoverMixesFromSettings() {
+        refreshDiscoverFeed()
+        val appContext = getApplication<Application>()
+        showSnackbar(appContext.getString(com.example.R.string.settings_refresh_mixes_done))
+    }
+
+    fun setDiscoveryBalance(balance: Float) {
+        val clamped = balance.coerceIn(0f, 1f)
+        updateDiscoverTuneConfig(discoverTuneConfigFlow.value.copy(discoveryBalance = clamped))
+    }
+
+    fun setPauseListeningHistoryEnabled(paused: Boolean) {
+        viewModelScope.launch {
+            preferencesRepo.setPauseListeningHistoryEnabled(paused)
+        }
+    }
+
+    fun restoreSuppressedTrack(trackId: String) {
+        viewModelScope.launch {
+            libraryRepo.undoLessLikeThis(trackId)
+            val title = libraryRepo.getAllTracksOnce().firstOrNull { it.id == trackId }?.title
+            if (!title.isNullOrBlank()) {
+                showSnackbar("Restored \"$title\" in recommendations")
+            } else {
+                showSnackbar("Restored track in recommendations")
+            }
+        }
+    }
+
+    fun resetListeningHistory() {
+        viewModelScope.launch {
+            libraryRepo.resetListeningHistory()
+            preferencesRepo.resetListeningTimeMs()
+            refreshDiscoverFeed()
+            val appContext = getApplication<Application>()
+            showSnackbar(appContext.getString(com.example.R.string.settings_reset_history_done))
+        }
+    }
+
     fun updateDiscoverTuneConfig(config: DiscoverTuneConfig) {
         val clamped = config.copy(discoveryBalance = config.discoveryBalance.coerceIn(0f, 1f))
         activeTuneSessionIdFlow.value = null
@@ -1642,10 +1848,14 @@ class PlayerViewModel private constructor(
             energyFilter = clamped.energyFilter,
             discoveryBalance = clamped.discoveryBalance
         )
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { preferencesRepo.setDiscoveryBalance(clamped.discoveryBalance) }
+        }
     }
 
     fun resetDiscoverTuneConfig() {
-        updateDiscoverTuneConfig(DiscoverTuneConfig())
+        val preservedBalance = discoverTuneConfigFlow.value.discoveryBalance
+        updateDiscoverTuneConfig(DiscoverTuneConfig(discoveryBalance = preservedBalance))
     }
 
     fun generateSmartPlaylist(
@@ -1653,7 +1863,8 @@ class PlayerViewModel private constructor(
         seedFromCurrent: Boolean = _smartPlaylistState.value.seedFromCurrent,
         energyFilter: String? = discoverTuneConfigFlow.value.energyFilter,
         discoveryBalance: Float = discoverTuneConfigFlow.value.discoveryBalance,
-        maxTracks: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE
+        maxTracks: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
+        persistDiscoveryBalance: Boolean = false
     ) {
         val clampedBalance = discoveryBalance.coerceIn(0f, 1f)
         val newConfig = DiscoverTuneConfig(
@@ -1661,7 +1872,13 @@ class PlayerViewModel private constructor(
             energyFilter = energyFilter,
             discoveryBalance = clampedBalance
         )
-        discoverTuneConfigFlow.value = newConfig
+        activeTuneSessionIdFlow.value = null
+        if (persistDiscoveryBalance) {
+            discoverTuneConfigFlow.value = newConfig
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { preferencesRepo.setDiscoveryBalance(clampedBalance) }
+            }
+        }
         _smartPlaylistState.value = _smartPlaylistState.value.copy(
             selectedMood = targetMood,
             energyFilter = energyFilter,
@@ -1677,6 +1894,8 @@ class PlayerViewModel private constructor(
                 val nowMs = System.currentTimeMillis()
                 val minDurMs = preferencesRepo.getMinTrackDurationSec().coerceAtLeast(0) * 1000L
                 val rawTracks = libraryRepo.getAllTracksOnce()
+                val playEvents = libraryRepo.getRecentPlayEventsOnce(nowMs)
+                val feedback = libraryRepo.trackFeedbackFlow.first()
                 val eligibleTracks = (if (minDurMs > 0L) {
                     rawTracks.filter { it.durationMs >= minDurMs }
                 } else {
@@ -1684,6 +1903,16 @@ class PlayerViewModel private constructor(
                 })
                     .filter { it.id.isNotBlank() }
                     .distinctBy { it.id }
+
+                val maskById = HashMap<String, Int>(eligibleTracks.size * 2)
+                for (t in eligibleTracks) {
+                    maskById[t.id] = TrackFeatureMatrix.encodeCategoryBitmask(t)
+                }
+                val historyProfile = PlayEventHistoryAnalyzer.buildProfile(
+                    events = playEvents,
+                    trackCategoryMaskById = maskById,
+                    nowMs = nowMs
+                )
 
                 val timeOfDay = TimeOfDayCategory.fromHour(LocalMoodAndAffinityEngine.currentLocalHour(nowMs))
                 val (_, output) = libraryRepo.recommendationSnapshots.createLockedTunedSession(
@@ -1693,7 +1922,10 @@ class PlayerViewModel private constructor(
                     tuneConfig = newConfig,
                     seedTrackId = seedId,
                     nowMs = nowMs,
-                    timeOfDay = timeOfDay
+                    timeOfDay = timeOfDay,
+                    historyProfile = historyProfile,
+                    feedback = feedback,
+                    engine = intelligenceEngine
                 )
                 activeTuneSessionIdFlow.value = sessionId
                 _smartPlaylistState.value = _smartPlaylistState.value.copy(
@@ -1704,7 +1936,11 @@ class PlayerViewModel private constructor(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                Log.e("PlayerViewModel", "Failed to generate smart playlist", t)
+                if (BuildConfig.DEBUG) {
+                    Log.e("PlayerViewModel", "Failed to generate smart playlist", t)
+                } else {
+                    Log.e("PlayerViewModel", "Failed to generate smart playlist: ${t.javaClass.simpleName}")
+                }
                 _smartPlaylistState.value = _smartPlaylistState.value.copy(isGenerating = false)
                 showSnackbar("Could not generate Smart Mix right now")
             }
@@ -1838,7 +2074,7 @@ class PlayerViewModel private constructor(
                 )
             }
             val radio = withContext(Dispatchers.Default) {
-                SongRadioBuilder.buildRadio(
+                intelligenceEngine.buildSongRadio(
                     seedTrack = seedTrack,
                     libraryTracks = allTracks,
                     playEvents = playEvents,
@@ -1895,6 +2131,30 @@ class PlayerViewModel private constructor(
     }
 
     companion object {
+        internal const val MAX_M3U_BYTES: Int = 2 * 1024 * 1024
+
+        internal class M3uFileTooLargeException(maxBytes: Int) :
+            IllegalArgumentException("Playlist file exceeds ${maxBytes / (1024 * 1024)} MB limit")
+
+        internal fun readBoundedUtf8(
+            input: java.io.InputStream,
+            maxBytes: Int = MAX_M3U_BYTES
+        ): String {
+            val buffer = ByteArray(8 * 1024)
+            val out = java.io.ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) {
+                    throw M3uFileTooLargeException(maxBytes)
+                }
+                out.write(buffer, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
         internal fun createForTesting(
             application: Application,
             preferencesRepo: PreferencesRepository,
