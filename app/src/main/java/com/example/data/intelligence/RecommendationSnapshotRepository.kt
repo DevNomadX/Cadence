@@ -124,6 +124,7 @@ class RecommendationSnapshotRepository(
         historyProfile: ListeningHistoryProfile? = null,
         feedback: List<TrackFeedbackRecord> = emptyList(),
         refreshNonce: Int = 0,
+        discoveryBalance: Float = 0.5f,
         engine: MusicIntelligenceEngine = MusicIntelligenceEngine()
     ): List<Track> = withContext(ioDispatcher) {
         if (eligibleTracks.isEmpty()) return@withContext emptyList()
@@ -131,7 +132,9 @@ class RecommendationSnapshotRepository(
         val unsuppressedEligible = TrackFeedbackDecay.filterUnsuppressed(eligibleTracks, directPenalties)
         if (unsuppressedEligible.isEmpty()) return@withContext emptyList()
 
-        val effectiveDateKey = if (refreshNonce <= 0) dateKey else "$dateKey:r$refreshNonce"
+        val baseDateKey = if (refreshNonce <= 0) dateKey else "$dateKey:r$refreshNonce"
+        val balanceKey = discoveryBalanceKey(discoveryBalance)
+        val effectiveDateKey = if (balanceKey.isEmpty()) baseDateKey else "$baseDateKey:$balanceKey"
         val eligibleIds = unsuppressedEligible.mapTo(HashSet(unsuppressedEligible.size * 2)) { it.id }
 
         if (snapshotDao.hasDailyPicksSnapshot(effectiveDateKey)) {
@@ -156,7 +159,8 @@ class RecommendationSnapshotRepository(
                 epochDay = epochDay,
                 targetSize = RecommendationCore.DAILY_PICKS_MAX_SIZE,
                 historyProfile = historyProfile,
-                feedback = feedback
+                feedback = feedback,
+                discoveryBalance = discoveryBalance
             )
         }
         snapshotDao.lockDailyPicksIfAbsent(
@@ -371,14 +375,18 @@ class RecommendationSnapshotRepository(
         eligibleTrackIds: Set<String>? = null,
         suppressedTrackIds: Set<String> = emptySet(),
         refreshNonce: Int = 0,
-        nowMs: Long = System.currentTimeMillis()
+        discoveryBalance: Float = 0.5f,
+        nowMs: Long = System.currentTimeMillis(),
+        routineRefreshNonces: Map<String, Int> = emptyMap()
     ): List<RoutineMix> = withContext(ioDispatcher) {
         routineMixes.mapNotNull { mix ->
+            val effectiveNonce = refreshNonce + (routineRefreshNonces[mix.type.id] ?: 0).coerceAtLeast(0)
             val lockedTracks = ensureSessionLocked(
                 sessionId = routineSessionId(
                     dateKey = dateKey,
                     routineId = mix.type.id,
-                    refreshNonce = refreshNonce
+                    refreshNonce = effectiveNonce,
+                    discoveryBalance = discoveryBalance
                 ),
                 contextKey = "routine_${mix.type.id}",
                 candidateTrackIds = mix.tracks.map { it.id },
@@ -412,21 +420,35 @@ class RecommendationSnapshotRepository(
     companion object {
         const val SEVEN_DAYS_MS: Long = 7L * 24L * 60L * 60L * 1000L
         /**
+         * Returns a stable snapshot key suffix fragment (e.g. `"b0"`, `"b100"`) when
+         * [discoveryBalance] deviates from neutral `0.5f` by at least `0.05f`, or `""` at default.
+         */
+        fun discoveryBalanceKey(discoveryBalance: Float): String {
+            if (!discoveryBalance.isFinite()) return ""
+            val clamped = discoveryBalance.coerceIn(0f, 1f)
+            if (kotlin.math.abs(clamped - 0.5f) < 0.05f) return ""
+            return "b${kotlin.math.round(clamped * 100f).toInt()}"
+        }
+
+        /**
          * Builds the locked Room `sessionId` key for a "For This Moment" routine mix,
-         * keyed by both calendar date and `routineId` (e.g., `"2026-11-28_weekend_energy"`).
+         * keyed by calendar date, `routineId`, optional refresh nonce, and custom discovery balance.
          */
         fun routineSessionId(
             dateKey: String,
             routineId: String,
-            refreshNonce: Int = 0
+            refreshNonce: Int = 0,
+            discoveryBalance: Float = 0.5f
         ): String {
             val cleanDate = dateKey.trim()
             val cleanRoutine = routineId.trim()
-            return if (refreshNonce <= 0) {
+            val base = if (refreshNonce <= 0) {
                 "${cleanDate}_${cleanRoutine}"
             } else {
                 "${cleanDate}_${cleanRoutine}_r$refreshNonce"
             }
+            val balanceKey = discoveryBalanceKey(discoveryBalance)
+            return if (balanceKey.isEmpty()) base else "${base}_$balanceKey"
         }
 
         /**

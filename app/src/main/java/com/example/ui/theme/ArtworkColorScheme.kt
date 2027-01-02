@@ -483,7 +483,7 @@ fun buildMiniPlayerArtworkColors(
             subtitleColor = baseScheme.onSurfaceVariant,
             playButtonContainer = baseScheme.primary,
             playButtonContent = baseScheme.onPrimary,
-            accentWash = baseScheme.primaryContainer,
+            accentWash = baseScheme.primary,
             isTinted = false
         )
     }
@@ -526,7 +526,7 @@ fun buildMiniPlayerArtworkColors(
         subtitleColor = subtitleColor,
         playButtonContainer = playButtonContainer,
         playButtonContent = playButtonContent,
-        accentWash = derived.primaryContainer,
+        accentWash = derived.primary,
         isTinted = true
     )
 }

@@ -30,6 +30,10 @@ fun buildMusicAudioAttributes(): AudioAttributes =
 /**
  * Custom Media3 RenderersFactory enabling 32-bit float PCM output on DefaultAudioSink
  * for cleaner dynamic headroom on lossless and high-bitrate tracks.
+ *
+ * Also enables AudioTrack playback params (API 23+) because DefaultAudioSink bypasses
+ * Sonic/audio-processor playback speed whenever float output is active for 24/32-bit PCM.
+ * At 1.0x speed/pitch, the float PCM output path remains unchanged.
  */
 @Keep
 @UnstableApi
@@ -48,13 +52,13 @@ class FloatOutputRenderersFactory(
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(true)
-            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setEnableAudioTrackPlaybackParams(true)
             .build()
     }
 
     internal fun createAudioSinkForTesting(
         context: Context,
-        enableAudioTrackPlaybackParams: Boolean = true
+        enableAudioTrackPlaybackParams: Boolean = false
     ): AudioSink = buildAudioSink(
         context = context,
         enableFloatOutput = false,

@@ -140,6 +140,9 @@ class PreferencesRepository(private val context: Context) {
         val DISCOVERY_BALANCE = floatPreferencesKey("discovery_balance")
         val PAUSE_LISTENING_HISTORY = booleanPreferencesKey("pause_listening_history")
         val TOTAL_LISTENING_MS = longPreferencesKey("total_listening_ms")
+        val QUEUE_SOURCE_LABEL = stringPreferencesKey("queue_source_label")
+        val DISPLAY_NAME = stringPreferencesKey("greeting_display_name")
+        val LAST_HOME_VISIT_EPOCH_DAY = longPreferencesKey("last_home_visit_epoch_day")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.cadenceDataStore.data.catch { error ->
@@ -324,6 +327,58 @@ class PreferencesRepository(private val context: Context) {
             .putFloat(SYNC_KEY_DISCOVERY_BALANCE, safeBalance)
             .apply()
         context.cadenceDataStore.edit { it[Keys.DISCOVERY_BALANCE] = safeBalance }
+    }
+
+    val queueSourceLabelFlow: Flow<String> = safeDataFlow.map { prefs ->
+        val raw = prefs.safeGet(Keys.QUEUE_SOURCE_LABEL)
+        val sync = runCatching {
+            syncThemePrefs.getString(SYNC_KEY_QUEUE_SOURCE_LABEL, "").orEmpty()
+        }.getOrDefault("")
+        val resolved = (raw ?: sync).trim().take(MAX_QUEUE_SOURCE_LABEL_LENGTH)
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_QUEUE_SOURCE_LABEL)) {
+            syncThemePrefs.edit()
+                .putString(SYNC_KEY_QUEUE_SOURCE_LABEL, resolved)
+                .apply()
+        }
+        resolved
+    }.distinctUntilChanged()
+
+    suspend fun setQueueSourceLabel(label: String) {
+        val safeLabel = label.trim().take(MAX_QUEUE_SOURCE_LABEL_LENGTH)
+        syncThemePrefs.edit()
+            .putString(SYNC_KEY_QUEUE_SOURCE_LABEL, safeLabel)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.QUEUE_SOURCE_LABEL] = safeLabel }
+    }
+
+    val displayNameFlow: Flow<String> = safeDataFlow.map { prefs ->
+        val raw = prefs.safeGet(Keys.DISPLAY_NAME)
+        val sync = runCatching {
+            syncThemePrefs.getString(SYNC_KEY_DISPLAY_NAME, "").orEmpty()
+        }.getOrDefault("")
+        val resolved = sanitizeDisplayName(raw ?: sync)
+        if (raw != null && !syncThemePrefs.contains(SYNC_KEY_DISPLAY_NAME)) {
+            syncThemePrefs.edit()
+                .putString(SYNC_KEY_DISPLAY_NAME, resolved)
+                .apply()
+        }
+        resolved
+    }.distinctUntilChanged()
+
+    suspend fun setDisplayName(name: String) {
+        val safeName = sanitizeDisplayName(name)
+        syncThemePrefs.edit()
+            .putString(SYNC_KEY_DISPLAY_NAME, safeName)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.DISPLAY_NAME] = safeName }
+    }
+
+    suspend fun recordHomeVisitEpochDay(epochDay: Long) {
+        val safeDay = epochDay.coerceAtLeast(0L)
+        syncThemePrefs.edit()
+            .putLong(SYNC_KEY_LAST_HOME_VISIT_EPOCH_DAY, safeDay)
+            .apply()
+        context.cadenceDataStore.edit { it[Keys.LAST_HOME_VISIT_EPOCH_DAY] = safeDay }
     }
 
     val pauseListeningHistoryFlow: Flow<Boolean> = safeDataFlow.map { prefs ->
@@ -522,6 +577,18 @@ class PreferencesRepository(private val context: Context) {
         internal const val SYNC_KEY_DISCOVER_REFRESH_NONCE = "discover_refresh_nonce"
         internal const val SYNC_KEY_DISCOVERY_BALANCE = "discovery_balance"
         internal const val SYNC_KEY_PAUSE_LISTENING_HISTORY = "pause_listening_history"
+        internal const val SYNC_KEY_QUEUE_SOURCE_LABEL = "queue_source_label"
+        internal const val SYNC_KEY_DISPLAY_NAME = "greeting_display_name"
+        internal const val SYNC_KEY_LAST_HOME_VISIT_EPOCH_DAY = "last_home_visit_epoch_day"
+        const val MAX_QUEUE_SOURCE_LABEL_LENGTH = 80
+        const val MAX_DISPLAY_NAME_LENGTH = 20
+
+        private fun sanitizeDisplayName(raw: String): String = raw
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .trim()
+            .replace(Regex("\\s+"), " ")
+            .take(MAX_DISPLAY_NAME_LENGTH)
 
         fun readStartupDiscoverRefreshNonce(context: Context): Int = runCatching {
             val prefs = context.applicationContext.getSharedPreferences(
@@ -547,6 +614,33 @@ class PreferencesRepository(private val context: Context) {
             )
             prefs.getBoolean(SYNC_KEY_PAUSE_LISTENING_HISTORY, false)
         }.getOrDefault(false)
+
+        fun readStartupQueueSourceLabel(context: Context): String = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getString(SYNC_KEY_QUEUE_SOURCE_LABEL, "")
+                .orEmpty()
+                .trim()
+                .take(MAX_QUEUE_SOURCE_LABEL_LENGTH)
+        }.getOrDefault("")
+
+        fun readStartupDisplayName(context: Context): String = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            sanitizeDisplayName(prefs.getString(SYNC_KEY_DISPLAY_NAME, "").orEmpty())
+        }.getOrDefault("")
+
+        fun readStartupLastHomeVisitEpochDay(context: Context): Long = runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(
+                SYNC_THEME_PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            prefs.getLong(SYNC_KEY_LAST_HOME_VISIT_EPOCH_DAY, -1L)
+        }.getOrDefault(-1L)
 
         private fun isDeviceLowRam(context: Context): Boolean {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

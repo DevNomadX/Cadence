@@ -238,7 +238,8 @@ class MusicIntelligenceEngine {
         totalListeningMs: Long = 0L,
         historyProfile: ListeningHistoryProfile? = null,
         feedback: List<TrackFeedbackRecord> = emptyList(),
-        playEvents: List<PlayEventRecord> = emptyList()
+        playEvents: List<PlayEventRecord> = emptyList(),
+        routineRefreshNonces: Map<String, Int> = emptyMap()
     ): DiscoverFeed = DiscoverFeedGenerator(this).generate(
         libraryTracks = libraryTracks,
         currentTrackId = currentTrackId,
@@ -251,7 +252,8 @@ class MusicIntelligenceEngine {
         totalListeningMs = totalListeningMs,
         historyProfile = historyProfile,
         feedback = feedback,
-        playEvents = playEvents
+        playEvents = playEvents,
+        routineRefreshNonces = routineRefreshNonces
     )
 
     /**
@@ -337,7 +339,7 @@ class MusicIntelligenceEngine {
         maxTracks = maxTracks
     )
 
-    /** Computes Home Daily Picks routed through [MusicIntelligenceEngine] with feedback & history. */
+    /** Computes Home Daily Picks routed through [MusicIntelligenceEngine] with feedback, history, and discovery balance. */
     fun buildDailyPicks(
         tracks: List<Track>,
         signals: List<PlaybackSignal> = emptyList(),
@@ -346,7 +348,8 @@ class MusicIntelligenceEngine {
         epochDay: Long? = null,
         targetSize: Int = RecommendationCore.DAILY_PICKS_MAX_SIZE,
         historyProfile: ListeningHistoryProfile? = null,
-        feedback: List<TrackFeedbackRecord> = emptyList()
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        discoveryBalance: Float = 0.5f
     ): RecommendationResult = RecommendationCore.generateDailyPicks(
         tracks = tracks,
         signals = signals,
@@ -355,12 +358,13 @@ class MusicIntelligenceEngine {
         epochDay = epochDay,
         targetSize = targetSize,
         historyProfile = historyProfile,
-        feedback = feedback
+        feedback = feedback,
+        discoveryBalance = discoveryBalance
     )
 
     /**
      * Computes Mood Collections routed through [MusicIntelligenceEngine] with pre-lock
-     * `track_feedback` suppression, soft artist/genre penalties, and `historyProfile`.
+     * `track_feedback` suppression, soft artist/genre penalties, `historyProfile`, and discovery balance.
      */
     fun buildMoodPlaylists(
         tracks: List<Track>,
@@ -368,7 +372,8 @@ class MusicIntelligenceEngine {
         localHourOfDay: Int = LocalMoodAndAffinityEngine.currentLocalHour(nowMs),
         maxTracksPerMood: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
         historyProfile: ListeningHistoryProfile? = null,
-        feedback: List<TrackFeedbackRecord> = emptyList()
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        discoveryBalance: Float = 0.5f
     ): List<MoodSmartPlaylist> {
         val directPenalties = TrackFeedbackDecay.buildDirectPenaltyMap(feedback, nowMs)
         val unsuppressedTracks = TrackFeedbackDecay.filterUnsuppressed(tracks, directPenalties)
@@ -379,7 +384,8 @@ class MusicIntelligenceEngine {
             localHourOfDay = localHourOfDay,
             maxTracksPerMood = maxTracksPerMood,
             historyProfile = historyProfile,
-            feedbackPenalties = softPenalties
+            feedbackPenalties = softPenalties,
+            discoveryBalance = discoveryBalance
         )
     }
 

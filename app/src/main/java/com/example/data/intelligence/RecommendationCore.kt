@@ -565,9 +565,30 @@ object RecommendationCore {
             feedbackPenalties = feedbackPenalties
         )
 
+        // Compute effective per-track history incorporating bounded signals for accurate balance & bucketing
+        val signalCompletions = IntArray(n)
+        val signalSkips = IntArray(n)
+        val signalFavoriteFlags = IntArray(n)
+        val signalDeltaSums = FloatArray(n)
+        val effectiveLastPlayed = LongArray(n) { matrix.lastPlayedAtMs[it] }
+        accumulateSignalsIntoPrimitives(
+            matrix = matrix,
+            signals = signals,
+            signalCompletions = signalCompletions,
+            signalSkips = signalSkips,
+            signalFavoriteFlags = signalFavoriteFlags,
+            signalDeltaSums = signalDeltaSums,
+            effectiveLastPlayed = effectiveLastPlayed
+        )
+
+        val discoveryBalance = tuneConfig?.discoveryBalance?.coerceIn(0f, 1f) ?: 0.5f
+        val hasCustomBalance = tuneConfig != null &&
+            discoveryBalance.isFinite() &&
+            abs(discoveryBalance - 0.5f) >= 0.05f
+
         val dominantLanguageHash = resolveDominantLanguageHash(matrix)
 
-        // Apply optional contextual tuning, routine mood/tempo profile, category preference, seed anchor, language cohesion, and deterministic rotation
+        // Apply optional contextual tuning, discovery balance, routine mood/tempo profile, category preference, seed anchor, language cohesion, and deterministic rotation
         val effectiveScores = if (
             tuneConfig == null &&
             routineProfile == null &&
@@ -662,6 +683,21 @@ object RecommendationCore {
                     // Gentle soft affinity nudge so Daily Picks / Smart Mix feel linguistically cohesive
                     s += 0.03f
                 }
+                if (hasCustomBalance && i != seedIdx) {
+                    val totalCompleted = matrix.completedPlayCounts[i] + signalCompletions[i]
+                    val totalSkips = matrix.skipCounts[i] + signalSkips[i]
+                    val totalPlays = max(matrix.playCounts[i], totalCompleted + totalSkips)
+                    val isFav = matrix.favoriteFlags[i] != 0 || signalFavoriteFlags[i] != 0
+                    val ageMs = if (effectiveLastPlayed[i] > 0L) (nowMs - effectiveLastPlayed[i]).coerceAtLeast(0L) else -1L
+                    s += computeDiscoveryBalanceScoreDelta(
+                        discoveryBalance = discoveryBalance,
+                        totalPlays = totalPlays,
+                        totalCompleted = totalCompleted,
+                        totalSkips = totalSkips,
+                        isFavorite = isFav,
+                        ageMs = ageMs
+                    )
+                }
                 if (excludedTrackIds.isNotEmpty() && matrix.trackIds[i] in excludedTrackIds) {
                     s -= 0.24f
                 }
@@ -675,22 +711,6 @@ object RecommendationCore {
             }
             tuned
         }
-
-        // Compute effective per-track history incorporating bounded signals for accurate bucketing
-        val signalCompletions = IntArray(n)
-        val signalSkips = IntArray(n)
-        val signalFavoriteFlags = IntArray(n)
-        val signalDeltaSums = FloatArray(n)
-        val effectiveLastPlayed = LongArray(n) { matrix.lastPlayedAtMs[it] }
-        accumulateSignalsIntoPrimitives(
-            matrix = matrix,
-            signals = signals,
-            signalCompletions = signalCompletions,
-            signalSkips = signalSkips,
-            signalFavoriteFlags = signalFavoriteFlags,
-            signalDeltaSums = signalDeltaSums,
-            effectiveLastPlayed = effectiveLastPlayed
-        )
 
         // Build and sort master candidate index array deterministically (score DESC, routine tie-break / trackId ASC)
         val masterIndices = IntArray(n) { it }
@@ -739,17 +759,12 @@ object RecommendationCore {
             }
         }
 
-        // Compute target 60 / 25 / 15 quotas using largest-remainder rounding (ties -> under-played)
-        val favRatio = if (tuneConfig != null && abs(tuneConfig.discoveryBalance - 0.5f) >= 0.05f) {
-            val delta = tuneConfig.discoveryBalance.coerceIn(0f, 1f) - 0.5f
-            (FAVORITES_BUCKET_RATIO - delta * 0.35f).coerceIn(0.35f, 0.75f)
-        } else {
-            FAVORITES_BUCKET_RATIO
-        }
+        // Compute target quotas (default 60 / 25 / 15; shifts smoothly from Familiar 85/10/5 to Fresh 15/25/60)
+        val (favRatio, forgottenRatio) = resolveDiscoveryBucketRatios(discoveryBalance)
         val (favQuota, forgottenQuota, underplayedQuota) = computeBucketQuotas(
             targetSize = effectiveTarget,
             favRatio = favRatio,
-            forgottenRatio = FORGOTTEN_GEMS_BUCKET_RATIO
+            forgottenRatio = forgottenRatio
         )
 
         val selectedIndices = IntArray(effectiveTarget)
@@ -800,16 +815,28 @@ object RecommendationCore {
         val underplayedPicked = pullFromBucket(underplayedBucket, underplayedLen, underplayedQuota, enforceCap)
 
         // Deterministic Waterfall Fallback: cascade through remaining buckets -> master sorted list
-        // First honoring artist diversity cap, then relaxing cap ONLY if library has too few distinct artists.
+        // Fresh balance refills from under-played/forgotten before favorites.
         var fallbackPicked = 0
-        if (selectedCount < effectiveTarget) {
-            fallbackPicked += pullFromBucket(favBucket, favLen, effectiveTarget - selectedCount, enforceCap)
-        }
-        if (selectedCount < effectiveTarget) {
-            fallbackPicked += pullFromBucket(forgottenBucket, forgottenLen, effectiveTarget - selectedCount, enforceCap)
-        }
-        if (selectedCount < effectiveTarget) {
-            fallbackPicked += pullFromBucket(underplayedBucket, underplayedLen, effectiveTarget - selectedCount, enforceCap)
+        if (hasCustomBalance && discoveryBalance >= 0.65f) {
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(underplayedBucket, underplayedLen, effectiveTarget - selectedCount, enforceCap)
+            }
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(forgottenBucket, forgottenLen, effectiveTarget - selectedCount, enforceCap)
+            }
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(favBucket, favLen, effectiveTarget - selectedCount, enforceCap)
+            }
+        } else {
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(favBucket, favLen, effectiveTarget - selectedCount, enforceCap)
+            }
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(forgottenBucket, forgottenLen, effectiveTarget - selectedCount, enforceCap)
+            }
+            if (selectedCount < effectiveTarget) {
+                fallbackPicked += pullFromBucket(underplayedBucket, underplayedLen, effectiveTarget - selectedCount, enforceCap)
+            }
         }
         if (selectedCount < effectiveTarget) {
             fallbackPicked += pullFromBucket(masterIndices, n, effectiveTarget - selectedCount, enforceCap)
@@ -842,6 +869,82 @@ object RecommendationCore {
             waterfallFallbackCount = fallbackPicked,
             rankedTrackIds = rankedIds.toStableList()
         )
+    }
+
+    /**
+     * Resolves `(favoritesRatio, forgottenGemsRatio)` for [discoveryBalance] (`0f` Familiar ↔ `1f` Fresh).
+     * Under-played / fresh ratio is `1f - favoritesRatio - forgottenGemsRatio`.
+     * - `0.0` (Familiar): `85%` favorites / `10%` forgotten / `5%` fresh
+     * - `0.5` (Balanced): `60%` favorites / `25%` forgotten / `15%` fresh
+     * - `1.0` (Fresh):    `15%` favorites / `25%` forgotten / `60%` fresh
+     */
+    fun resolveDiscoveryBucketRatios(discoveryBalance: Float): Pair<Float, Float> {
+        val safeBalance = if (discoveryBalance.isFinite()) discoveryBalance.coerceIn(0f, 1f) else 0.5f
+        if (abs(safeBalance - 0.5f) < 0.05f) {
+            return FAVORITES_BUCKET_RATIO to FORGOTTEN_GEMS_BUCKET_RATIO
+        }
+        return if (safeBalance < 0.5f) {
+            val t = ((0.5f - safeBalance) / 0.5f).coerceIn(0f, 1f)
+            val fav = (FAVORITES_BUCKET_RATIO + t * 0.25f).coerceIn(0.60f, 0.85f)
+            val forgotten = (FORGOTTEN_GEMS_BUCKET_RATIO - t * 0.15f).coerceIn(0.10f, 0.25f)
+            fav to forgotten
+        } else {
+            val t = ((safeBalance - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            val fav = (FAVORITES_BUCKET_RATIO - t * 0.45f).coerceIn(0.15f, 0.60f)
+            fav to FORGOTTEN_GEMS_BUCKET_RATIO
+        }
+    }
+
+    /**
+     * Score adjustment shifting affinity order toward familiar favorites (`< 0.5f`) or
+     * fresh/under-played cuts (`> 0.5f`). Leaves `0.5f ± 0.05f` and heavily-skipped tracks untouched.
+     */
+    internal fun computeDiscoveryBalanceScoreDelta(
+        discoveryBalance: Float,
+        totalPlays: Int,
+        totalCompleted: Int,
+        totalSkips: Int,
+        isFavorite: Boolean,
+        ageMs: Long
+    ): Float {
+        if (!discoveryBalance.isFinite()) return 0f
+        val safeBalance = discoveryBalance.coerceIn(0f, 1f)
+        if (abs(safeBalance - 0.5f) < 0.05f) return 0f
+        if (totalSkips > max(1, totalCompleted + 1)) return 0f
+
+        val completedTerm = (totalCompleted.coerceAtLeast(0).toFloat() / 3f).coerceIn(0f, 1f)
+        val recentBoost = if (ageMs in 0L..(14L * ONE_DAY_MS)) 0.20f else 0f
+        val familiaritySignal = (
+            (if (isFavorite) 0.70f else 0f) +
+                completedTerm * 0.65f +
+                recentBoost
+            ).coerceIn(0f, 1f)
+        val freshnessSignal = when {
+            totalPlays <= 0 && !isFavorite -> 1.0f
+            totalPlays == 1 && !isFavorite -> 0.70f
+            ageMs >= FORGOTTEN_GEM_MIN_AGE_MS -> 0.50f
+            else -> 0f
+        }
+
+        return if (safeBalance < 0.5f) {
+            val t = ((0.5f - safeBalance) / 0.5f).coerceIn(0f, 1f)
+            val unplayedPenalty = if (totalPlays <= 0 && !isFavorite) 0.18f else 0f
+            t * (0.24f * familiaritySignal - unplayedPenalty)
+        } else {
+            val t = ((safeBalance - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            t * (0.28f * freshnessSignal - 0.22f * familiaritySignal)
+        }
+    }
+
+    /**
+     * Blends the user's global Discovery Balance (`65%`) with a routine mix's inherent balance (`35%`)
+     * when customized; preserves the exact routine profile balance when user balance is neutral.
+     */
+    fun blendRoutineDiscoveryBalance(profileBalance: Float, userBalance: Float): Float {
+        val safeProfile = if (profileBalance.isFinite()) profileBalance.coerceIn(0f, 1f) else 0.5f
+        val safeUser = if (userBalance.isFinite()) userBalance.coerceIn(0f, 1f) else 0.5f
+        if (abs(safeUser - 0.5f) < 0.05f) return safeProfile
+        return (safeProfile * 0.35f + safeUser * 0.65f).coerceIn(0f, 1f)
     }
 
     /**
@@ -921,7 +1024,8 @@ object RecommendationCore {
         epochDay: Long? = null,
         targetSize: Int = DAILY_PICKS_MAX_SIZE,
         historyProfile: ListeningHistoryProfile? = null,
-        feedback: List<TrackFeedbackRecord> = emptyList()
+        feedback: List<TrackFeedbackRecord> = emptyList(),
+        discoveryBalance: Float = 0.5f
     ): RecommendationResult {
         val rawClean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         val boundedTarget = targetSize.coerceIn(1, DAILY_PICKS_MAX_SIZE)
@@ -954,6 +1058,8 @@ object RecommendationCore {
 
         val fullMatrix = TrackFeatureMatrix.fromTracks(clean)
         val effectiveTarget = min(boundedTarget, fullMatrix.size)
+        val safeBalance = if (discoveryBalance.isFinite()) discoveryBalance.coerceIn(0f, 1f) else 0.5f
+        val hasCustomBalance = abs(safeBalance - 0.5f) >= 0.05f
         if (epochDay == null) {
             return generateTunedPlaylist(
                 matrix = fullMatrix,
@@ -961,38 +1067,14 @@ object RecommendationCore {
                 signals = signals,
                 nowMs = nowMs,
                 timeOfDay = timeOfDay,
+                tuneConfig = if (hasCustomBalance) DiscoverTuneConfig(discoveryBalance = safeBalance) else null,
                 maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
                 historyProfile = historyProfile,
                 feedbackPenalties = softPenalties
             )
         }
 
-        // Step 1: Rank full unsuppressed library strictly by affinity score (no rotation noise before ranking).
-        val baseScores = computeAffinityScores(
-            matrix = fullMatrix,
-            signals = signals,
-            nowMs = nowMs,
-            timeOfDay = timeOfDay,
-            historyProfile = historyProfile,
-            feedbackPenalties = softPenalties
-        )
-        val dominantLangHash = resolveDominantLanguageHash(fullMatrix)
-        val effectiveScores = if (dominantLangHash == 0) {
-            baseScores
-        } else {
-            FloatArray(fullMatrix.size) { i ->
-                val boosted = baseScores[i] + if (fullMatrix.languageHashes[i] == dominantLangHash) 0.03f else 0f
-                if (boosted.isFinite()) boosted.coerceIn(0f, 1f) else BASE_PRIOR_SCORE
-            }
-        }
-        val rankedAll = IntArray(fullMatrix.size) { it }
-        sortIndicesByScoreDesc(rankedAll, effectiveScores, fullMatrix.trackIds, tieBreakSeed = 0L)
-
-        // Step 2: Keep only the top 30 ranked tracks as the rotation pool.
-        val poolSize = min(DAILY_PICKS_ROTATION_POOL_SIZE, fullMatrix.size)
-        val poolIndices = IntArray(poolSize) { rankedAll[it] }
-
-        // Accumulate signals once for accurate bucket membership on the top-30 pool.
+        // Accumulate signals once so balance scoring and bucket membership stay consistent.
         val n = fullMatrix.size
         val signalCompletions = IntArray(n)
         val signalSkips = IntArray(n)
@@ -1008,6 +1090,46 @@ object RecommendationCore {
             signalDeltaSums = signalDeltaSums,
             effectiveLastPlayed = effectiveLastPlayed
         )
+
+        // Step 1: Rank full unsuppressed library by affinity score + optional discovery balance shift.
+        val baseScores = computeAffinityScores(
+            matrix = fullMatrix,
+            signals = signals,
+            nowMs = nowMs,
+            timeOfDay = timeOfDay,
+            historyProfile = historyProfile,
+            feedbackPenalties = softPenalties
+        )
+        val dominantLangHash = resolveDominantLanguageHash(fullMatrix)
+        val effectiveScores = if (dominantLangHash == 0 && !hasCustomBalance) {
+            baseScores
+        } else {
+            FloatArray(n) { i ->
+                var boosted = baseScores[i] + if (dominantLangHash != 0 && fullMatrix.languageHashes[i] == dominantLangHash) 0.03f else 0f
+                if (hasCustomBalance) {
+                    val totalCompleted = fullMatrix.completedPlayCounts[i] + signalCompletions[i]
+                    val totalSkips = fullMatrix.skipCounts[i] + signalSkips[i]
+                    val totalPlays = max(fullMatrix.playCounts[i], totalCompleted + totalSkips)
+                    val isFav = fullMatrix.favoriteFlags[i] != 0 || signalFavoriteFlags[i] != 0
+                    val ageMs = if (effectiveLastPlayed[i] > 0L) (nowMs - effectiveLastPlayed[i]).coerceAtLeast(0L) else -1L
+                    boosted += computeDiscoveryBalanceScoreDelta(
+                        discoveryBalance = safeBalance,
+                        totalPlays = totalPlays,
+                        totalCompleted = totalCompleted,
+                        totalSkips = totalSkips,
+                        isFavorite = isFav,
+                        ageMs = ageMs
+                    )
+                }
+                if (boosted.isFinite()) boosted.coerceIn(0f, 1f) else BASE_PRIOR_SCORE
+            }
+        }
+        val rankedAll = IntArray(n) { it }
+        sortIndicesByScoreDesc(rankedAll, effectiveScores, fullMatrix.trackIds, tieBreakSeed = 0L)
+
+        // Step 2: Keep only the top 30 ranked tracks as the rotation pool.
+        val poolSize = min(DAILY_PICKS_ROTATION_POOL_SIZE, n)
+        val poolIndices = IntArray(poolSize) { rankedAll[it] }
 
         val favBucket = ArrayList<Int>(poolSize)
         val forgottenBucket = ArrayList<Int>(poolSize)
@@ -1038,10 +1160,11 @@ object RecommendationCore {
             if (isUnderPlayed) underplayedBucket.add(idx)
         }
 
+        val (favRatio, forgottenRatio) = resolveDiscoveryBucketRatios(safeBalance)
         val (favQuota, forgottenQuota, underplayedQuota) = computeBucketQuotas(
             targetSize = effectiveTarget,
-            favRatio = FAVORITES_BUCKET_RATIO,
-            forgottenRatio = FORGOTTEN_GEMS_BUCKET_RATIO
+            favRatio = favRatio,
+            forgottenRatio = forgottenRatio
         )
 
         // Step 3: Cyclically rotate each bucket deterministically by epochDay.
@@ -1081,14 +1204,25 @@ object RecommendationCore {
             return added
         }
 
-        val favoritesPicked = pullFrom(rotatedFav, favQuota, enforceCap = true)
-        val forgottenPicked = pullFrom(rotatedForgotten, forgottenQuota, enforceCap = true)
-        val underplayedPicked = pullFrom(rotatedUnderplayed, underplayedQuota, enforceCap = true)
-
+        val favoritesPicked: Int
+        val forgottenPicked: Int
+        val underplayedPicked: Int
         var fallbackPicked = 0
-        if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedFav, effectiveTarget - selectedCount, true)
-        if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedForgotten, effectiveTarget - selectedCount, true)
-        if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedUnderplayed, effectiveTarget - selectedCount, true)
+        if (hasCustomBalance && safeBalance >= 0.65f) {
+            underplayedPicked = pullFrom(rotatedUnderplayed, underplayedQuota, enforceCap = true)
+            forgottenPicked = pullFrom(rotatedForgotten, forgottenQuota, enforceCap = true)
+            favoritesPicked = pullFrom(rotatedFav, favQuota, enforceCap = true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedUnderplayed, effectiveTarget - selectedCount, true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedForgotten, effectiveTarget - selectedCount, true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedFav, effectiveTarget - selectedCount, true)
+        } else {
+            favoritesPicked = pullFrom(rotatedFav, favQuota, enforceCap = true)
+            forgottenPicked = pullFrom(rotatedForgotten, forgottenQuota, enforceCap = true)
+            underplayedPicked = pullFrom(rotatedUnderplayed, underplayedQuota, enforceCap = true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedFav, effectiveTarget - selectedCount, true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedForgotten, effectiveTarget - selectedCount, true)
+            if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedUnderplayed, effectiveTarget - selectedCount, true)
+        }
         if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedPool, effectiveTarget - selectedCount, true)
         if (selectedCount < effectiveTarget) fallbackPicked += pullFrom(rotatedPool, effectiveTarget - selectedCount, false)
 
@@ -1165,6 +1299,139 @@ object RecommendationCore {
      * from [RecommendationCore] scoring, capped at [maxTracksPerMood] (default 10) distinct tracks
      * with strict max 2 per artist.
      */
+    const val MIN_MOOD_COLLECTION_TRACKS = 5
+    const val MAX_DAILY_MOOD_COLLECTIONS = 6
+
+    private data class MoodCollectionSpec(
+        val id: String,
+        val backingMood: SmartMoodTag,
+        val title: String,
+        val subtitle: String,
+        val predicate: (Track) -> Boolean
+    )
+
+    private val deepFocusGenres = listOf(
+        "ambient", "focus", "instrumental", "piano", "classical",
+        "jazz", "lo-fi", "lofi", "study", "soundtrack", "minimal", "downtempo"
+    )
+    private val goldenHourGenres = listOf(
+        "soul", "r&b", "rnb", "indie", "folk", "bossa", "neo-soul",
+        "smooth jazz", "singer-songwriter", "acoustic", "warm"
+    )
+    private val highVoltageGenres = listOf(
+        "dance", "edm", "house", "techno", "electronic", "rock", "punk",
+        "metal", "hip-hop", "hip hop", "rap", "trap", "workout", "club", "dnb"
+    )
+
+    private fun trackMatchesAnyGenreOrTitle(track: Track, terms: List<String>): Boolean {
+        val hay = "${track.genre} ${track.title}".lowercase(Locale.ROOT)
+        return terms.any { term -> hay.contains(term) }
+    }
+
+    private val moodCollectionPool: List<MoodCollectionSpec> = listOf(
+        MoodCollectionSpec(
+            id = SmartMoodTag.LATE_NIGHT.id,
+            backingMood = SmartMoodTag.LATE_NIGHT,
+            title = "Nostalgic Nights",
+            subtitle = "Nocturnal & ambient flow",
+            predicate = { SmartMoodTag.LATE_NIGHT in it.resolvedMoodTags() }
+        ),
+        MoodCollectionSpec(
+            id = SmartMoodTag.ACOUSTIC.id,
+            backingMood = SmartMoodTag.ACOUSTIC,
+            title = "Acoustic Sessions",
+            subtitle = "Warm organic & stripped",
+            predicate = { SmartMoodTag.ACOUSTIC in it.resolvedMoodTags() }
+        ),
+        MoodCollectionSpec(
+            id = SmartMoodTag.SOULFUL.id,
+            backingMood = SmartMoodTag.SOULFUL,
+            title = "Soulful Warmth",
+            subtitle = "Velvet vocals & deep groove",
+            predicate = { SmartMoodTag.SOULFUL in it.resolvedMoodTags() }
+        ),
+        MoodCollectionSpec(
+            id = SmartMoodTag.UPBEAT.id,
+            backingMood = SmartMoodTag.UPBEAT,
+            title = "Upbeat Energy",
+            subtitle = "High-tempo energy lift",
+            predicate = { SmartMoodTag.UPBEAT in it.resolvedMoodTags() }
+        ),
+        MoodCollectionSpec(
+            id = SmartMoodTag.LOSSLESS_HIFI.id,
+            backingMood = SmartMoodTag.LOSSLESS_HIFI,
+            title = "Studio Lossless",
+            subtitle = "Bit-perfect studio fidelity",
+            predicate = { it.isLosslessFormat || it.isHiRes }
+        ),
+        MoodCollectionSpec(
+            id = "deep_focus",
+            backingMood = SmartMoodTag.ACOUSTIC,
+            title = "Deep Focus",
+            subtitle = "Steady, distraction-free flow",
+            predicate = { t ->
+                val tags = t.resolvedMoodTags()
+                val calmTempo = t.resolvedBpm <= 112
+                ((SmartMoodTag.ACOUSTIC in tags || SmartMoodTag.LATE_NIGHT in tags) && calmTempo) ||
+                    trackMatchesAnyGenreOrTitle(t, deepFocusGenres)
+            }
+        ),
+        MoodCollectionSpec(
+            id = "slow_burn",
+            backingMood = SmartMoodTag.LATE_NIGHT,
+            title = "Slow Burn",
+            subtitle = "Unrushed tempos after dark",
+            predicate = { t ->
+                val tags = t.resolvedMoodTags()
+                t.resolvedBpm in 1..92 ||
+                    ((SmartMoodTag.LATE_NIGHT in tags || SmartMoodTag.SOULFUL in tags) && t.resolvedBpm == 0)
+            }
+        ),
+        MoodCollectionSpec(
+            id = "golden_hour",
+            backingMood = SmartMoodTag.SOULFUL,
+            title = "Golden Hour",
+            subtitle = "Warm mid-tempo comfort",
+            predicate = { t ->
+                val tags = t.resolvedMoodTags()
+                ((SmartMoodTag.SOULFUL in tags || SmartMoodTag.ACOUSTIC in tags) &&
+                    (t.resolvedBpm == 0 || t.resolvedBpm in 80..118)) ||
+                    trackMatchesAnyGenreOrTitle(t, goldenHourGenres)
+            }
+        ),
+        MoodCollectionSpec(
+            id = "high_voltage",
+            backingMood = SmartMoodTag.UPBEAT,
+            title = "High Voltage",
+            subtitle = "Fast cuts & bright punch",
+            predicate = { t ->
+                t.resolvedBpm >= 118 ||
+                    (SmartMoodTag.UPBEAT in t.resolvedMoodTags() && trackMatchesAnyGenreOrTitle(t, highVoltageGenres))
+            }
+        ),
+        MoodCollectionSpec(
+            id = "fresh_arrivals",
+            backingMood = SmartMoodTag.UPBEAT,
+            title = "Fresh Arrivals",
+            subtitle = "Recent adds & unplayed gems",
+            predicate = { t ->
+                t.playCount <= 1 || t.dateAdded > 0L
+            }
+        )
+    )
+
+    private fun mixDailyCollectionHash(epochDay: Long, collectionId: String): Long {
+        var z = (epochDay * -7046029254386353131L) xor (collectionId.hashCode().toLong() * 0x9E3779B97F4A7C15UL.toLong())
+        z = (z xor (z ushr 30)) * -4658895280553007687L
+        z = (z xor (z ushr 27)) * -7723592293110705685L
+        return z xor (z ushr 31)
+    }
+
+    /**
+     * Builds up to 6 date-seeded Mood Collections from a 10-collection virtual pool, hiding any
+     * collection with fewer than [MIN_MOOD_COLLECTION_TRACKS] (5) matching tracks and relaxing
+     * the 2-per-artist diversity cap when smaller libraries need extra picks to fill out a card.
+     */
     fun buildMoodPlaylists(
         tracks: List<Track>,
         signals: List<PlaybackSignal> = emptyList(),
@@ -1174,46 +1441,72 @@ object RecommendationCore {
         ),
         maxTracksPerMood: Int = SESSION_SNAPSHOT_MAX_SIZE,
         historyProfile: ListeningHistoryProfile? = null,
-        feedbackPenalties: Map<String, Float> = emptyMap()
+        feedbackPenalties: Map<String, Float> = emptyMap(),
+        discoveryBalance: Float = 0.5f,
+        epochDay: Long = currentLocalEpochDay(nowMs),
+        minTracksPerMood: Int = MIN_MOOD_COLLECTION_TRACKS,
+        maxCollections: Int = MAX_DAILY_MOOD_COLLECTIONS
     ): List<MoodSmartPlaylist> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return emptyList()
         val trackById = clean.associateBy { it.id }
         val limit = maxTracksPerMood.coerceIn(1, 20)
+        val minRequired = minTracksPerMood.coerceAtLeast(1)
+        val collectionLimit = maxCollections.coerceAtLeast(1)
+        val safeBalance = if (discoveryBalance.isFinite()) discoveryBalance.coerceIn(0f, 1f) else 0.5f
+        val tuneConfig = if (abs(safeBalance - 0.5f) >= 0.05f) {
+            DiscoverTuneConfig(discoveryBalance = safeBalance)
+        } else {
+            null
+        }
 
-        return SmartMoodTag.discoverMoods.mapNotNull { mood ->
-            val matching = clean.filter { mood in it.resolvedMoodTags() }
-            if (matching.isEmpty()) return@mapNotNull null
+        val qualifying = moodCollectionPool.mapNotNull { spec ->
+            val matching = if (spec.id == "fresh_arrivals") {
+                val recentCutoffMs = nowMs - 60L * ONE_DAY_MS
+                val recent = clean.filter { it.dateAdded >= recentCutoffMs || it.playCount <= 1 }
+                if (recent.size >= minRequired) {
+                    recent.sortedWith(compareByDescending<Track> { it.dateAdded }.thenBy { it.playCount })
+                } else {
+                    emptyList()
+                }
+            } else {
+                clean.filter(spec.predicate)
+            }
+            if (matching.size < minRequired) null else spec to matching
+        }
 
+        val selected = qualifying
+            .sortedWith(
+                compareBy<Pair<MoodCollectionSpec, List<Track>>> { (spec, _) ->
+                    mixDailyCollectionHash(epochDay, spec.id)
+                }.thenBy { (spec, _) -> spec.id }
+            )
+            .take(collectionLimit)
+
+        return selected.mapNotNull { (spec, matching) ->
             val result = generateTunedPlaylist(
                 matrix = TrackFeatureMatrix.fromTracks(matching),
                 targetSize = min(limit, matching.size),
                 signals = signals,
                 nowMs = nowMs,
                 timeOfDay = timeOfDay,
-                preferredCategoryMask = TrackFeatureMatrix.smartMoodTagToCategoryBit(mood),
+                tuneConfig = tuneConfig,
+                preferredCategoryMask = TrackFeatureMatrix.smartMoodTagToCategoryBit(spec.backingMood),
                 maxPerArtist = LocalMoodAndAffinityEngine.MAX_SONGS_PER_ARTIST,
-                strictArtistCap = true,
+                strictArtistCap = false,
                 historyProfile = historyProfile,
                 feedbackPenalties = feedbackPenalties
             )
             val resolvedTracks = result.trackIds.mapNotNull { trackById[it] }
-            if (resolvedTracks.isEmpty()) return@mapNotNull null
-
-            val subtitle = when (mood) {
-                SmartMoodTag.LATE_NIGHT -> "Nocturnal & ambient flow"
-                SmartMoodTag.ACOUSTIC -> "Warm organic & stripped"
-                SmartMoodTag.SOULFUL -> "Velvet vocals & deep groove"
-                SmartMoodTag.UPBEAT -> "High-tempo energy lift"
-                SmartMoodTag.LOSSLESS_HIFI -> "Bit-perfect studio fidelity"
-            }
+            if (resolvedTracks.size < minRequired) return@mapNotNull null
 
             MoodSmartPlaylist(
-                mood = mood,
-                title = mood.label,
-                subtitle = subtitle,
+                mood = spec.backingMood,
+                title = spec.title,
+                subtitle = spec.subtitle,
                 tracks = resolvedTracks.toStableList(),
-                totalMatchCount = matching.size
+                totalMatchCount = matching.size,
+                collectionId = spec.id
             )
         }
     }
@@ -1309,6 +1602,65 @@ object RecommendationCore {
      * [RoutineScoringProfile] + `routineId.hashCode()`-seeded deterministic tie-breaking, and
      * enforcing cross-card #1 lead-track & cover-artwork diversity across all routine cards.
      */
+    internal fun buildRoutineReasonLine(
+        type: RoutineMixType,
+        tracks: List<Track>
+    ): String {
+        if (tracks.isEmpty()) return ""
+        val genreCounts = HashMap<String, Int>()
+        val genreLabels = HashMap<String, String>()
+        var minBpm = Int.MAX_VALUE
+        var maxBpm = 0
+        var favorites = 0
+        var fresh = 0
+
+        for (track in tracks) {
+            val cleanGenre = track.genre.trim()
+            if (isEligibleInsightGenre(cleanGenre)) {
+                val gKey = cleanGenre.lowercase(Locale.ROOT)
+                genreCounts[gKey] = (genreCounts[gKey] ?: 0) + 1
+                genreLabels.putIfAbsent(gKey, cleanGenre)
+            }
+            val bpm = track.resolvedBpm
+            if (bpm > 0) {
+                if (bpm < minBpm) minBpm = bpm
+                if (bpm > maxBpm) maxBpm = bpm
+            }
+            if (track.isFavorite) favorites++
+            if (track.playCount <= 1) fresh++
+        }
+
+        val topGenreKey = genreCounts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .firstOrNull()?.key
+        val topGenre = topGenreKey?.let { genreLabels[it] }
+
+        val parts = ArrayList<String>(3)
+        if (!topGenre.isNullOrBlank()) {
+            parts.add(topGenre)
+        }
+        if (maxBpm > 0 && minBpm != Int.MAX_VALUE) {
+            parts.add(if (minBpm == maxBpm) "$minBpm BPM" else "$minBpm–$maxBpm BPM")
+        }
+        when {
+            favorites >= 2 -> parts.add("$favorites favorites")
+            fresh >= 2 -> parts.add("$fresh fresh picks")
+        }
+
+        return if (parts.isNotEmpty()) {
+            parts.joinToString(" • ")
+        } else {
+            val windowHint = when (type) {
+                RoutineMixType.MORNING_FOCUS -> "morning flow"
+                RoutineMixType.AFTERNOON_MOMENTUM -> "midday lift"
+                RoutineMixType.EVENING_UNWIND -> "evening unwind"
+                RoutineMixType.LATE_NIGHT_WIND_DOWN -> "late-night calm"
+                RoutineMixType.WEEKEND_ENERGY -> "weekend energy"
+            }
+            if (tracks.size == 1) "1 track matched for $windowHint" else "${tracks.size} tracks matched for $windowHint"
+        }
+    }
+
     fun buildRoutineMixes(
         tracks: List<Track>,
         signals: List<PlaybackSignal> = emptyList(),
@@ -1318,7 +1670,9 @@ object RecommendationCore {
         maxTracksPerMix: Int = SESSION_SNAPSHOT_MAX_SIZE,
         shuffleNonce: Int = 0,
         historyProfile: ListeningHistoryProfile? = null,
-        feedbackPenalties: Map<String, Float> = emptyMap()
+        feedbackPenalties: Map<String, Float> = emptyMap(),
+        userDiscoveryBalance: Float = 0.5f,
+        routineRefreshNonces: Map<String, Int> = emptyMap()
     ): StableList<RoutineMix> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return StableList()
@@ -1338,9 +1692,10 @@ object RecommendationCore {
             val routineTune = DiscoverTuneConfig(
                 selectedMood = profile.tuneMood,
                 energyFilter = profile.tuneEnergy,
-                discoveryBalance = profile.discoveryBalance
+                discoveryBalance = blendRoutineDiscoveryBalance(profile.discoveryBalance, userDiscoveryBalance)
             )
-            val routineSeed = buildRoutineSeed(epochDay, profile.routineId, shuffleNonce)
+            val effectiveNonce = shuffleNonce + (routineRefreshNonces[type.id] ?: 0).coerceAtLeast(0)
+            val routineSeed = buildRoutineSeed(epochDay, profile.routineId, effectiveNonce)
             val rec = generateTunedPlaylist(
                 matrix = matrix,
                 targetSize = cap,
@@ -1382,7 +1737,8 @@ object RecommendationCore {
                 timeWindowLabel = type.timeWindowLabel,
                 isActiveNow = type == activeType,
                 tracks = diverseOrdered.toStableList(),
-                tuneConfig = routineTune
+                tuneConfig = routineTune,
+                reasonLine = buildRoutineReasonLine(type, diverseOrdered)
             )
         }
         return mixes.toStableList()

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,9 +81,11 @@ import com.example.data.intelligence.MoodSmartPlaylist
 import com.example.data.intelligence.SmartMoodTag
 import com.example.playback.PlaybackProgress
 import com.example.ui.components.AudioPulseBars
+import com.example.ui.components.AudioQualityBadgeStyle
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.HomeLoadingPlaceholder
+import com.example.ui.components.UnifiedAudioQualityBadge
 import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.components.foundation.CadenceSectionHeader
 import com.example.ui.icons.CadenceIcons
@@ -104,6 +107,7 @@ import kotlinx.coroutines.flow.StateFlow
 import android.os.Build
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -208,18 +212,17 @@ internal fun currentLocalHourOfDay(): Int {
  * - `05:00 – 11:59`: "Good morning!"
  * - `12:00 – 16:59`: "Good afternoon!"
  * - `17:00 – 20:59`: "Good evening!"
- * - `21:00 – 23:59`: "Good night!"
+ * - `21:00 – 23:59`: "Winding down?"
  */
 fun formatHomeGreeting(
     hourOfDay: Int = currentLocalHourOfDay()
 ): String {
-    val normalizedHour = ((hourOfDay % 24) + 24) % 24
-    return when (normalizedHour) {
-        in 0..4 -> "Late night vibes"
-        in 5..11 -> "Good morning!"
-        in 12..16 -> "Good afternoon!"
-        in 17..20 -> "Good evening!"
-        else -> "Good night!"
+    return when (GreetingTimeBlock.fromHour(hourOfDay)) {
+        GreetingTimeBlock.LATE_NIGHT -> "Late night vibes"
+        GreetingTimeBlock.MORNING -> "Good morning!"
+        GreetingTimeBlock.AFTERNOON -> "Good afternoon!"
+        GreetingTimeBlock.EVENING -> "Good evening!"
+        GreetingTimeBlock.NIGHT -> "Winding down?"
     }
 }
 
@@ -345,7 +348,10 @@ fun HomeScreen(
     onOpenLibraryShortcut: (LibraryCategory) -> Unit = {},
     isActiveTab: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetQueueSource: (String) -> Unit = {},
+    displayName: String = "",
+    daysSinceLastVisit: Int = 0
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val bg = colorScheme.background
@@ -357,23 +363,28 @@ fun HomeScreen(
     val bentoColors = remember(colorScheme) { resolveHomeLibraryGridColors(colorScheme) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    var currentHour by remember { mutableIntStateOf(currentLocalHourOfDay()) }
+    var dateContext by remember { mutableStateOf(currentGreetingDateContext()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                currentHour = currentLocalHourOfDay()
+                dateContext = currentGreetingDateContext()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val greetingText = when (((currentHour % 24) + 24) % 24) {
-        in 0..4 -> stringResource(R.string.home_greeting_late_night)
-        in 5..11 -> stringResource(R.string.home_greeting_morning)
-        in 12..16 -> stringResource(R.string.home_greeting_afternoon)
-        in 17..20 -> stringResource(R.string.home_greeting_evening)
-        else -> stringResource(R.string.home_greeting_night)
+    val resolvedGreeting = remember(dateContext, displayName, daysSinceLastVisit) {
+        resolveHomeGreetingRes(
+            context = dateContext,
+            displayName = displayName,
+            daysSinceLastVisit = daysSinceLastVisit
+        )
+    }
+    val greetingText = if (resolvedGreeting.formatArgs.isEmpty()) {
+        stringResource(resolvedGreeting.resId)
+    } else {
+        stringResource(resolvedGreeting.resId, *resolvedGreeting.formatArgs.toTypedArray())
     }
     val highlightedGreeting = remember(greetingText, colorScheme.onBackground, colorScheme.primary) {
         formatHighlightedHomeGreeting(
@@ -382,19 +393,38 @@ fun HomeScreen(
             accentColor = colorScheme.primary
         )
     }
-    val sessionSeed = rememberSaveable {
-        Random.nextInt(10_000)
-    }
     val trackCount = uiState.allTracks.size
-    val hasLosslessTracks = remember(uiState.allTracks) {
-        uiState.allTracks.any { it.isLosslessFormat || it.isHiRes }
+    val losslessCount = remember(uiState.allTracks) {
+        uiState.allTracks.count { it.isLosslessFormat || it.isHiRes }
     }
-    val sessionSubtitle = remember(currentHour, trackCount, hasLosslessTracks, sessionSeed) {
-        formatHomeSubtitle(
-            hourOfDay = currentHour,
+    val favoriteCount = remember(uiState.likedTracks, uiState.allTracks) {
+        if (uiState.likedTracks.isNotEmpty()) uiState.likedTracks.size
+        else uiState.allTracks.count { it.isFavorite }
+    }
+    val resolvedSubtitle = remember(dateContext, trackCount, losslessCount, favoriteCount, daysSinceLastVisit) {
+        resolveHomeSubtitleRes(
+            context = dateContext,
             trackCount = trackCount,
-            hasLosslessTracks = hasLosslessTracks,
-            sessionSeed = sessionSeed
+            losslessCount = losslessCount,
+            favoriteCount = favoriteCount,
+            daysSinceLastVisit = daysSinceLastVisit
+        )
+    }
+    val sessionSubtitle = if (resolvedSubtitle.formatArgs.isEmpty()) {
+        stringResource(resolvedSubtitle.resId)
+    } else {
+        stringResource(resolvedSubtitle.resId, *resolvedSubtitle.formatArgs.toTypedArray())
+    }
+    val fontScale = LocalDensity.current.fontScale
+    val greetingTextStyle = if (fontScale >= 1.2f || greetingText.length > 16) {
+        MaterialTheme.typography.headlineSmall.copy(
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.Bold
+        )
+    } else {
+        MaterialTheme.typography.headlineMedium.copy(
+            fontFamily = DisplayFontFamily,
+            fontWeight = FontWeight.Bold
         )
     }
 
@@ -443,10 +473,7 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = highlightedGreeting,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
+                            style = greetingTextStyle,
                             color = colorScheme.onBackground,
                             maxLines = 1,
                             softWrap = false,
@@ -545,8 +572,12 @@ fun HomeScreen(
                                     contentType = { "home_daily_pick_tile" }
                                 ) { track ->
                                     val isCurrent = track.id == currentTrack?.id
-                                    val clickHandler = remember(track.id, uiState.dailyPicks) {
-                                        { onSelectTrack(track, uiState.dailyPicks) }
+                                    val dailyPicksLabel = stringResource(R.string.home_daily_picks_title)
+                                    val clickHandler = remember(track.id, uiState.dailyPicks, dailyPicksLabel, onSetQueueSource) {
+                                        {
+                                            onSetQueueSource(dailyPicksLabel)
+                                            onSelectTrack(track, uiState.dailyPicks)
+                                        }
                                     }
                                     HomeTrackShelfTile(
                                         track = track,
@@ -564,35 +595,45 @@ fun HomeScreen(
 
                 // 3. Bento-Style Library Grid (2x2, 88.dp height, 10.dp gap, 44.dp expressive badges)
                 item(key = "home_shortcuts_grid", contentType = "home_shortcuts_grid") {
-                    val onLikedClick = remember(uiState.likedTracks, onPlayTracks, onOpenLibraryShortcut) {
+                    val likedSourceLabel = stringResource(R.string.home_shortcut_liked)
+                    val mostPlayedSourceLabel = stringResource(R.string.home_shortcut_most_played)
+                    val recentlyAddedSourceLabel = stringResource(R.string.queue_source_recently_added)
+                    val allSongsSourceLabel = stringResource(R.string.queue_source_all_songs)
+                    val onLikedClick = remember(uiState.likedTracks, onPlayTracks, onOpenLibraryShortcut, likedSourceLabel, onSetQueueSource) {
                         {
                             if (uiState.likedTracks.isNotEmpty()) {
+                                onSetQueueSource(likedSourceLabel)
                                 onPlayTracks(uiState.likedTracks, false)
                             } else {
                                 onOpenLibraryShortcut(LibraryCategory.FAVORITES)
                             }
                         }
                     }
-                    val onMostPlayedClick = remember(uiState.mostPlayedTracks, onPlayTracks, onOpenLibraryShortcut) {
+                    val onMostPlayedClick = remember(uiState.mostPlayedTracks, onPlayTracks, onOpenLibraryShortcut, mostPlayedSourceLabel, onSetQueueSource) {
                         {
                             if (uiState.mostPlayedTracks.isNotEmpty()) {
+                                onSetQueueSource(mostPlayedSourceLabel)
                                 onPlayTracks(uiState.mostPlayedTracks, false)
                             } else {
                                 onOpenLibraryShortcut(LibraryCategory.MOST_PLAYED)
                             }
                         }
                     }
-                    val onRecentlyAddedClick = remember(uiState.recentlyAdded, onPlayTracks, onOpenLibraryShortcut) {
+                    val onRecentlyAddedClick = remember(uiState.recentlyAdded, onPlayTracks, onOpenLibraryShortcut, recentlyAddedSourceLabel, onSetQueueSource) {
                         {
                             if (uiState.recentlyAdded.isNotEmpty()) {
+                                onSetQueueSource(recentlyAddedSourceLabel)
                                 onPlayTracks(uiState.recentlyAdded, false)
                             } else {
                                 onOpenLibraryShortcut(LibraryCategory.SONGS)
                             }
                         }
                     }
-                    val onShuffleAllClick = remember(uiState.allTracks, onPlayTracks) {
-                        { onPlayTracks(uiState.allTracks, true) }
+                    val onShuffleAllClick = remember(uiState.allTracks, onPlayTracks, allSongsSourceLabel, onSetQueueSource) {
+                        {
+                            onSetQueueSource(allSongsSourceLabel)
+                            onPlayTracks(uiState.allTracks, true)
+                        }
                     }
 
                     val likedCount = uiState.likedTracks.size
@@ -710,8 +751,12 @@ fun HomeScreen(
                                     contentType = { "home_recent_tile" }
                                 ) { track ->
                                     val isCurrent = track.id == currentTrack?.id
-                                    val clickHandler = remember(track.id, uiState.recentlyPlayed) {
-                                        { onSelectTrack(track, uiState.recentlyPlayed) }
+                                    val recentlyPlayedLabel = stringResource(R.string.home_recently_played)
+                                    val clickHandler = remember(track.id, uiState.recentlyPlayed, recentlyPlayedLabel, onSetQueueSource) {
+                                        {
+                                            onSetQueueSource(recentlyPlayedLabel)
+                                            onSelectTrack(track, uiState.recentlyPlayed)
+                                        }
                                     }
                                     HomeTrackShelfTile(
                                         track = track,
@@ -938,23 +983,37 @@ private fun HomeTrackShelfTile(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodySmall.copy(
-                lineHeight = 18.sp,
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.None
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    lineHeight = 18.sp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.None
+                    )
+                ),
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("${tagPrefix}_artist_${track.id}")
+            )
+            if (track.isHiFi) {
+                UnifiedAudioQualityBadge(
+                    track = track,
+                    style = AudioQualityBadgeStyle.COMPACT_LIST,
+                    backgroundBehind = colorScheme.background,
+                    modifier = Modifier.testTag("${tagPrefix}_hifi_badge_${track.id}")
                 )
-            ),
-            color = colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("${tagPrefix}_artist_${track.id}")
-        )
+            }
+        }
     }
 }
 

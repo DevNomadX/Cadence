@@ -458,6 +458,16 @@ class CadencePlaybackService : MediaSessionService() {
             }
         }
 
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            if (isCrossfading) {
+                crossfadePlayer?.let { secondary ->
+                    if (secondary.playbackParameters != playbackParameters) {
+                        secondary.playbackParameters = playbackParameters
+                    }
+                }
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             dispatchTelemetry(telemetryTracker.onPlayerError())
             stopTelemetryTickLoop()
@@ -1027,6 +1037,11 @@ class CadencePlaybackService : MediaSessionService() {
                     }
 
                     if (isCrossfading) {
+                        crossfadePlayer?.let { secondary ->
+                            if (secondary.playbackParameters != player.playbackParameters) {
+                                secondary.playbackParameters = player.playbackParameters
+                            }
+                        }
                         val total = crossfadeTotalMs.coerceAtLeast(300L)
                         val progress = (1f - remaining.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                         val (outGain, inGain) = computeEqualPowerCrossfadeGains(progress)

@@ -464,21 +464,28 @@ class LocalAiMoodAndAffinityTest {
     }
 
     @Test
-    fun `DiscoverScreen renders Mood Playlists shelf hides empty moods and queues playlist on tap`() {
-        val lateNightTracks = listOf(
-            sampleTrack("dn1", "Midnight Echo", "Artist A", genre = "Ambient", bpm = 72, moodTags = listOf(SmartMoodTag.LATE_NIGHT)),
-            sampleTrack("dn2", "Velvet Dusk", "Artist B", genre = "Lo-Fi", bpm = 78, moodTags = listOf(SmartMoodTag.LATE_NIGHT))
-        )
+    fun `DiscoverScreen renders Mood Playlists shelf hides moods under five tracks and queues playlist on tap`() {
+        val lateNightTracks = (1..5).map { idx ->
+            sampleTrack(
+                id = "dn$idx",
+                title = "Midnight Echo $idx",
+                artist = "Artist $idx",
+                genre = "Ambient",
+                bpm = 70 + idx * 2,
+                moodTags = listOf(SmartMoodTag.LATE_NIGHT)
+            )
+        }
         val upbeatTracks = listOf(
-            sampleTrack("du1", "Neon Sprint", "Artist C", genre = "Dance", bpm = 126, moodTags = listOf(SmartMoodTag.UPBEAT))
+            sampleTrack("du1", "Neon Sprint", "Artist U1", genre = "Dance", bpm = 126, moodTags = listOf(SmartMoodTag.UPBEAT)),
+            sampleTrack("du2", "Laser Pulse", "Artist U2", genre = "Dance", bpm = 128, moodTags = listOf(SmartMoodTag.UPBEAT))
         )
         val allTracks = (lateNightTracks + upbeatTracks).toStableList()
         val moodPlaylists = LocalMoodAndAffinityEngine.buildMoodSmartPlaylists(allTracks, baseNowMs, 22).toStableList()
-        // Acoustic and Soulful have 0 matching tracks so they must be omitted cleanly
-        assertTrue(moodPlaylists.any { it.mood == SmartMoodTag.LATE_NIGHT })
-        assertTrue(moodPlaylists.any { it.mood == SmartMoodTag.UPBEAT })
-        assertFalse(moodPlaylists.any { it.mood == SmartMoodTag.ACOUSTIC })
-        assertFalse(moodPlaylists.any { it.mood == SmartMoodTag.SOULFUL })
+        // Late Night has 5 matching tracks; Upbeat (2), Acoustic (0), and Soulful (0) are below the 5-track minimum
+        assertTrue(moodPlaylists.any { it.collectionId == SmartMoodTag.LATE_NIGHT.id })
+        assertFalse(moodPlaylists.any { it.collectionId == SmartMoodTag.UPBEAT.id })
+        assertFalse(moodPlaylists.any { it.collectionId == SmartMoodTag.ACOUSTIC.id })
+        assertFalse(moodPlaylists.any { it.collectionId == SmartMoodTag.SOULFUL.id })
 
         var playedQueue: List<Track> = emptyList()
         val section = DiscoverSection(
@@ -517,14 +524,14 @@ class LocalAiMoodAndAffinityTest {
 
         composeRule.onNodeWithTag("discover_mood_playlists_section").assertIsDisplayed()
         composeRule.onNodeWithTag("discover_mood_card_${SmartMoodTag.LATE_NIGHT.id}").assertIsDisplayed()
-        composeRule.onNodeWithTag("discover_mood_card_${SmartMoodTag.UPBEAT.id}").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("discover_mood_card_${SmartMoodTag.UPBEAT.id}").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithTag("discover_mood_card_${SmartMoodTag.ACOUSTIC.id}").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithTag("discover_mood_card_${SmartMoodTag.SOULFUL.id}").fetchSemanticsNodes().size)
 
         // One-tap queues and plays the Late Night smart playlist
         composeRule.onNodeWithTag("discover_mood_card_${SmartMoodTag.LATE_NIGHT.id}").performClick()
         composeRule.waitForIdle()
-        assertEquals(2, playedQueue.size)
-        assertTrue(playedQueue.map { it.id }.containsAll(listOf("dn1", "dn2")))
+        assertEquals(5, playedQueue.size)
+        assertTrue(playedQueue.map { it.id }.containsAll(lateNightTracks.map { it.id }))
     }
 }

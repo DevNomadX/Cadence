@@ -158,7 +158,8 @@ import com.example.ui.theme.CadenceSpacing
 import com.example.ui.components.NowPlayingBlurredArtworkBackdrop
 import com.example.ui.components.ambientAuraBackdrop
 import com.example.ui.components.resolveBlurRenderMode
-import com.example.ui.components.resolveFrostedSurfaceColor
+import com.example.ui.components.resolveUnifiedGlassBorderColor
+import com.example.ui.components.resolveUnifiedGlassSurfaceColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.PlayerViewModel
 import com.example.ui.player.UndoSnackbarEvent
@@ -1165,10 +1166,13 @@ private fun HomeTabHost(
     onOpenLibraryShortcut: (LibraryCategory) -> Unit
 ) {
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
+    val displayName by viewModel.displayNameState.collectAsStateWithLifecycle()
+    val daysSinceLastVisit by viewModel.daysSinceLastVisitState.collectAsStateWithLifecycle()
     val onToggleFavorite = remember(viewModel) { viewModel::toggleFavorite }
     val onSeek = remember(viewModel) { viewModel::seekToFraction }
     val onSkipNext = remember(viewModel) { { viewModel.nextTrack() } }
     val onSkipPrevious = remember(viewModel) { { viewModel.previousTrack() } }
+    val onSetQueueSource = remember(viewModel) { viewModel::setQueueSourceLabel }
     HomeScreen(
         uiState = homeState,
         currentTrack = currentTrack,
@@ -1188,7 +1192,10 @@ private fun HomeTabHost(
         onSkipPrevious = onSkipPrevious,
         onOpenSearch = onOpenLibrarySearch,
         onOpenLibraryShortcut = onOpenLibraryShortcut,
-        isActiveTab = isActiveTab
+        isActiveTab = isActiveTab,
+        onSetQueueSource = onSetQueueSource,
+        displayName = displayName,
+        daysSinceLastVisit = daysSinceLastVisit
     )
 }
 
@@ -1228,6 +1235,7 @@ private fun LibraryTabHost(
     val onRemoveTrack = remember(viewModel) { viewModel::removeTrack }
     val onStartRadio = remember(viewModel) { viewModel::startSongRadio }
     val onLessLikeThis = remember(viewModel) { viewModel::markLessLikeThis }
+    val onSetQueueSource = remember(viewModel) { viewModel::setQueueSourceLabel }
 
     LibraryScreen(
         uiState = libraryState,
@@ -1262,7 +1270,8 @@ private fun LibraryTabHost(
         onLessLikeThis = onLessLikeThis,
         scanStateFlow = viewModel.scanState,
         searchFocusNonce = searchFocusNonce,
-        isActiveTab = isActiveTab
+        isActiveTab = isActiveTab,
+        onSetQueueSource = onSetQueueSource
     )
 }
 
@@ -1289,6 +1298,9 @@ private fun DiscoverTabHost(
         { tracks: StableList<Track> -> onPlayTracksFromLibrary(tracks, false) }
     }
     val onRefreshDiscover = remember(viewModel) { viewModel::refreshDiscoverFeed }
+    val onRefreshRoutineMix = remember(viewModel) {
+        { mix: com.example.data.intelligence.RoutineMix -> viewModel.refreshRoutineMix(mix.type.id) }
+    }
     val onSaveMixAsPlaylist = remember(viewModel) { viewModel::saveSmartPlaylist }
     val onUpdateTuneConfig = remember(viewModel) { viewModel::updateDiscoverTuneConfig }
     val onResetTuneConfig = remember(viewModel) { viewModel::resetDiscoverTuneConfig }
@@ -1297,6 +1309,7 @@ private fun DiscoverTabHost(
     val onLessLikeThis = remember(viewModel) { viewModel::markLessLikeThis }
     val onPlayNext = remember(viewModel) { viewModel::playNext }
     val onAddToQueue = remember(viewModel) { viewModel::addToQueue }
+    val onSetQueueSource = remember(viewModel) { viewModel::setQueueSourceLabel }
 
     DiscoverScreen(
         uiState = discoverState,
@@ -1323,7 +1336,9 @@ private fun DiscoverTabHost(
         onStartRadio = onStartRadio,
         onLessLikeThis = onLessLikeThis,
         onPlayNext = onPlayNext,
-        onAddToQueue = onAddToQueue
+        onAddToQueue = onAddToQueue,
+        onRefreshRoutineMix = onRefreshRoutineMix,
+        onSetQueueSource = onSetQueueSource
     )
 }
 
@@ -1343,6 +1358,7 @@ private fun SettingsTabHost(
     val discoveryBalance by viewModel.discoveryBalanceState.collectAsStateWithLifecycle()
     val suppressedTracks by viewModel.suppressedTracksState.collectAsStateWithLifecycle()
     val pauseListeningHistory by viewModel.pauseListeningHistoryState.collectAsStateWithLifecycle()
+    val displayName by viewModel.displayNameState.collectAsStateWithLifecycle()
     SettingsScreen(
         themePrefs = themePrefs,
         audioSettings = audioSettings,
@@ -1377,7 +1393,9 @@ private fun SettingsTabHost(
         pauseListeningHistory = pauseListeningHistory,
         onTogglePauseListeningHistory = viewModel::setPauseListeningHistoryEnabled,
         onRefreshMixesNow = viewModel::refreshDiscoverMixesFromSettings,
-        onResetListeningHistory = viewModel::resetListeningHistory
+        onResetListeningHistory = viewModel::resetListeningHistory,
+        displayName = displayName,
+        onChangeDisplayName = viewModel::setDisplayName
     )
 }
 
@@ -1527,13 +1545,17 @@ internal fun FloatingMiniPlayerPill(
         blurEnabled = LocalBlurEffectsEnabled.current,
         performanceMode = performanceMode
     )
-    val targetPillBg = resolveFrostedSurfaceColor(
-        surfaceTint = miniColors.containerTint,
+    val targetPillBg = resolveUnifiedGlassSurfaceColor(
+        surfaceContainerHigh = if (miniColors.isTinted) miniColors.containerTint else baseScheme.surfaceContainerHigh,
+        primary = if (miniColors.isTinted) miniColors.accentWash else baseScheme.primary,
         background = bg,
-        mode = blurMode,
-        defaultOpaqueAlpha = 0.96f
-    ).opaqueOver(bg, if (blurMode == BlurRenderMode.NONE) 1f else 0.96f)
-    val targetPillBorder = miniColors.borderColor.opaqueOver(bg, 0.85f)
+        mode = blurMode
+    )
+    val targetPillBorder = if (miniColors.isTinted) {
+        miniColors.borderColor.opaqueOver(bg, 0.85f)
+    } else {
+        resolveUnifiedGlassBorderColor(baseScheme)
+    }
     val pillBg = if (performanceMode || !artworkColorsEnabled) {
         targetPillBg
     } else {
@@ -1575,13 +1597,6 @@ internal fun FloatingMiniPlayerPill(
             .testTag("mini_player_pill")
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            FrostedBlurBackingLayer(
-                shape = CircleShape,
-                mode = blurMode,
-                tintColor = miniColors.containerTint,
-                accentColor = miniColors.accentWash,
-                modifier = Modifier.matchParentSize()
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1874,18 +1889,19 @@ internal fun FloatingExpressiveNavDock(
         blurEnabled = LocalBlurEffectsEnabled.current,
         performanceMode = performanceMode
     )
-    val bg = MaterialTheme.colorScheme.background
-    val dockBg = resolveFrostedSurfaceColor(
-        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+    val colorScheme = MaterialTheme.colorScheme
+    val bg = colorScheme.background
+    val dockBg = resolveUnifiedGlassSurfaceColor(
+        surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+        primary = colorScheme.primary,
         background = bg,
-        mode = blurMode,
-        defaultOpaqueAlpha = 0.96f
-    ).opaqueOver(bg, if (blurMode == BlurRenderMode.NONE) 1f else 0.96f)
-    val dockBorder = MaterialTheme.colorScheme.outlineVariant.opaqueOver(bg, 0.85f)
-    val activePillBg = MaterialTheme.colorScheme.primaryContainer.opaqueOver(dockBg, 1f)
-    val inactivePillBg = MaterialTheme.colorScheme.surfaceContainer.opaqueOver(dockBg, 0.82f)
-    val activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        mode = blurMode
+    )
+    val dockBorder = resolveUnifiedGlassBorderColor(colorScheme)
+    val activePillBg = colorScheme.primaryContainer.opaqueOver(dockBg, 1f)
+    val inactivePillBg = colorScheme.surfaceContainer.opaqueOver(dockBg, 0.82f)
+    val activeContentColor = colorScheme.onPrimaryContainer
+    val inactiveContentColor = colorScheme.onSurfaceVariant
 
     Surface(
         shape = CircleShape,
@@ -1898,11 +1914,6 @@ internal fun FloatingExpressiveNavDock(
             .testTag("floating_nav_dock")
     ) {
         Box {
-            FrostedBlurBackingLayer(
-                shape = CircleShape,
-                mode = blurMode,
-                modifier = Modifier.matchParentSize()
-            )
             Row(
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -214,20 +214,27 @@ private fun LyricsHeader(
                 style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lyrics_header_title")
             )
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lyrics_header_artist")
             )
             if (sourceLabel.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                     modifier = Modifier
                         .semantics(mergeDescendants = true) {}
                         .testTag("lyrics_source_badge")
@@ -235,10 +242,11 @@ private fun LyricsHeader(
                     Text(
                         text = sourceLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }

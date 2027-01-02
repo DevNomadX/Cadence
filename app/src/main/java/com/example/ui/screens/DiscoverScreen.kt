@@ -65,9 +65,11 @@ import com.example.data.Track
 import com.example.data.intelligence.DiscoverCategory
 import com.example.data.intelligence.DiscoverSection
 import com.example.data.intelligence.DiscoverTuneConfig
+import com.example.data.intelligence.RoutineMix
 import com.example.data.recap.RecapPeriod
 import com.example.data.toStableMap
 import com.example.ui.components.AudioPulseBars
+import com.example.ui.components.AudioQualityBadgeStyle
 import com.example.ui.components.DiscoverLoadingPlaceholder
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
@@ -75,6 +77,7 @@ import com.example.ui.components.FastListThumbnailShape
 import com.example.ui.components.SmartPlaylistSheetContent
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.UnifiedAudioQualityBadge
 import com.example.ui.components.foundation.CadencePillActionButton
 import com.example.ui.components.foundation.CadenceSectionHeader
 import com.example.ui.icons.CadenceIcons
@@ -120,7 +123,9 @@ fun DiscoverScreen(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRefreshRoutineMix: ((RoutineMix) -> Unit)? = null,
+    onSetQueueSource: (String) -> Unit = {}
 ) {
     var showSmartMixSheet by remember { mutableStateOf(false) }
     var showInsightsSheet by remember { mutableStateOf(false) }
@@ -128,6 +133,7 @@ fun DiscoverScreen(
     var selectedRecapPeriod by remember { mutableStateOf(RecapPeriod.WEEKLY) }
     var activeTrackForMenu by remember { mutableStateOf<Track?>(null) }
     var trackForDetails by remember { mutableStateOf<Track?>(null) }
+    val smartMixSourceLabel = stringResource(R.string.queue_source_smart_mix)
 
     val triggerTunedGeneration = remember(onGenerateTunedSmartPlaylist, onGenerateSmartPlaylist, onUpdateTuneConfig) {
         { mood: String?, seed: Boolean, energy: String?, balance: Float ->
@@ -216,7 +222,10 @@ fun DiscoverScreen(
                         DiscoverForThisMomentShelf(
                             routineMixes = activeRoutineMixes,
                             artworkShape = artworkShape,
-                            onPlayRoutineMix = { mix -> onPlaySection(mix.tracks) },
+                            onPlayRoutineMix = { mix ->
+                                onSetQueueSource(mix.title)
+                                onPlaySection(mix.tracks)
+                            },
                             onInspectInTuneMix = { mix ->
                                 val cfg = mix.tuneConfig
                                 triggerTunedGeneration(
@@ -226,7 +235,8 @@ fun DiscoverScreen(
                                     cfg.discoveryBalance
                                 )
                                 showSmartMixSheet = true
-                            }
+                            },
+                            onRefreshRoutineMix = onRefreshRoutineMix
                         )
                     }
                 }
@@ -238,7 +248,8 @@ fun DiscoverScreen(
                             playlists = activeMoodPlaylists,
                             artworkShape = artworkShape,
                             onPlayMoodPlaylist = onPlaySection,
-                            onSeeAllMoods = onOpenSmartMixTuner
+                            onSeeAllMoods = onOpenSmartMixTuner,
+                            onSetQueueSource = onSetQueueSource
                         )
                     }
                 }
@@ -252,7 +263,10 @@ fun DiscoverScreen(
                             topArtist = uiState.insights.topArtist,
                             tuneConfig = uiState.tuneConfig,
                             artworkShape = artworkShape,
-                            onPlayAll = { onPlaySection(primaryMixSection.tracks) },
+                            onPlayAll = {
+                                onSetQueueSource(primaryMixSection.title)
+                                onPlaySection(primaryMixSection.tracks)
+                            },
                             onTuneMix = onOpenSmartMixTuner,
                             onResetTune = onResetTuneConfig,
                             onSavePlaylist = {
@@ -297,14 +311,20 @@ fun DiscoverScreen(
                     key = { index, section -> "section_${index}_${section.category.id}" },
                     contentType = { _, _ -> "discover_carousel" }
                 ) { _, section ->
-                    val onPlayAll = remember(section.tracks, onPlaySection) {
-                        { onPlaySection(section.tracks) }
+                    val onPlayAll = remember(section.tracks, section.title, onPlaySection, onSetQueueSource) {
+                        {
+                            onSetQueueSource(section.title)
+                            onPlaySection(section.tracks)
+                        }
                     }
                     val onSaveSection = remember(section.title, section.tracks, onSaveMixAsPlaylist) {
                         { onSaveMixAsPlaylist(section.title, section.tracks.map { it.id }) }
                     }
-                    val onTrackClick = remember(section.tracks, onSelectTrackFromSection) {
-                        { track: Track -> onSelectTrackFromSection(track, section.tracks) }
+                    val onTrackClick = remember(section.tracks, section.title, onSelectTrackFromSection, onSetQueueSource) {
+                        { track: Track ->
+                            onSetQueueSource(section.title)
+                            onSelectTrackFromSection(track, section.tracks)
+                        }
                     }
                     val sectionIcon = when (section.category) {
                         DiscoverCategory.FORGOTTEN_FAVORITES -> Icons.Rounded.Favorite
@@ -504,6 +524,7 @@ fun DiscoverScreen(
                 onPlaySmartPlaylist = { tracks ->
                     showSmartMixSheet = false
                     if (tracks.isNotEmpty()) {
+                        onSetQueueSource(smartMixSourceLabel)
                         onPlaySection(StableList(tracks))
                     }
                 },
@@ -812,19 +833,38 @@ private fun DiscoverSongCard(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (cue.isNotBlank()) {
-                    Text(
-                        text = cue,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                        color = if (isCurrent) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                if (cue.isNotBlank() || track.isHiFi) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (cue.isNotBlank()) {
+                            Text(
+                                text = cue,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                color = if (isCurrent) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        if (track.isHiFi) {
+                            UnifiedAudioQualityBadge(
+                                track = track,
+                                style = AudioQualityBadgeStyle.COMPACT_LIST,
+                                backgroundBehind = cardColor,
+                                modifier = Modifier.testTag("discover_hifi_badge_${track.id}")
+                            )
+                        }
+                    }
                 }
             }
         }

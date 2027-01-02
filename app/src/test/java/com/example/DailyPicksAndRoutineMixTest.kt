@@ -257,9 +257,9 @@ class DailyPicksAndRoutineMixTest {
             bitrateKbps = 320
         )
         val aacTrack = mp3Track.copy(id = "aac_1", mimeType = "audio/mp4", codec = "AAC", bitrateKbps = 256)
-        assertEquals("HI-FI", resolveHomeHeroFormatBadge(mp3Track))
+        assertEquals("320", resolveHomeHeroFormatBadge(mp3Track))
         assertEquals("AAC", resolveHomeHeroFormatBadge(aacTrack))
-        assertEquals("LOSSLESS", resolveHomeHeroFormatBadge(sampleRichLibrary().first()))
+        assertEquals("HI-RES", resolveHomeHeroFormatBadge(sampleRichLibrary().first()))
 
         val dailyPicks = sampleRichLibrary().take(6)
         val losslessHeroTrack = dailyPicks.first()
@@ -307,8 +307,9 @@ class DailyPicksAndRoutineMixTest {
         val titleBounds = composeRule.onNodeWithTag("home_hero_title", useUnmergedTree = true)
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        composeRule.onNodeWithText("LOSSLESS", useUnmergedTree = true).assertIsDisplayed()
-        assertTrue("LOSSLESS badge must sit above song title", hifiBounds.bottom.value <= titleBounds.top.value + 1f)
+        composeRule.onNodeWithTag("home_hero_hifi_badge")
+            .assertTextContains("HI-RES")
+        assertTrue("HI-RES badge must sit above song title", hifiBounds.bottom.value <= titleBounds.top.value + 1f)
 
         // 2. Daily Picks placed directly after Hero card and before Your Library
         val heroBounds = composeRule.onNodeWithTag("home_continue_card").getUnclippedBoundsInRoot()

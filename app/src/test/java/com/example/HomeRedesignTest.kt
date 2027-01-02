@@ -115,7 +115,7 @@ class HomeRedesignTest {
         assertEquals("Good morning!", formatHomeGreeting(hourOfDay = 7))
         assertEquals("Good afternoon!", formatHomeGreeting(hourOfDay = 15))
         assertEquals("Good evening!", formatHomeGreeting(hourOfDay = 20))
-        assertEquals("Good night!", formatHomeGreeting(hourOfDay = 21))
+        assertEquals("Winding down?", formatHomeGreeting(hourOfDay = 21))
 
         val progressFlow = MutableStateFlow(PlaybackProgress(positionMs = 60_000L, durationMs = 240_000L))
         var expandedCount = 0
@@ -177,14 +177,24 @@ class HomeRedesignTest {
         val subtitleText = subtitleNode.fetchSemanticsNode().config
             .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
             .joinToString("") { it.text }
-        val expectedPool = homeSubtitleCandidates(
-            hourOfDay = currentLocalHourOfDay(),
+        val expectedSubtitleRes = com.example.ui.screens.resolveHomeSubtitleRes(
+            context = com.example.ui.screens.currentGreetingDateContext(),
             trackCount = tracks.size,
-            hasLosslessTracks = true
+            losslessCount = tracks.count { it.isLosslessFormat || it.isHiRes },
+            favoriteCount = tracks.count { it.isFavorite }
         )
-        assertTrue(
-            "Session subtitle '$subtitleText' must come from time- and library-aware candidates $expectedPool",
-            subtitleText in expectedPool
+        val expectedSubtitle = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .let { ctx ->
+                if (expectedSubtitleRes.formatArgs.isEmpty()) {
+                    ctx.getString(expectedSubtitleRes.resId)
+                } else {
+                    ctx.getString(expectedSubtitleRes.resId, *expectedSubtitleRes.formatArgs.toTypedArray())
+                }
+            }
+        assertEquals(
+            "Session subtitle must match deterministic date+block resolver",
+            expectedSubtitle,
+            subtitleText
         )
         assertNotEquals("Pick up where you left off.", subtitleText)
         val subtitleLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
@@ -226,7 +236,8 @@ class HomeRedesignTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
         assertEquals("Compact HI-FI badge pill must be 22.dp tall", 22f, hifiBadgeBounds.height.value, 1.5f)
-        composeRule.onNodeWithText("LOSSLESS", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_hero_hifi_badge")
+            .assertTextContains("HI-RES")
 
         val titleBounds = composeRule.onNodeWithTag("home_hero_title", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -666,8 +677,12 @@ class HomeRedesignTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Lossy MP3 track omits the HI-FI badge pill cleanly while keeping unclipped Title & Artist on top-left
-        composeRule.onNodeWithTag("home_hero_hifi_badge", useUnmergedTree = true).assertDoesNotExist()
+        // 1. 320 kbps lossy MP3 track shows quiet "320" pill (never LOSSLESS/HI-FI) while keeping unclipped Title & Artist on top-left
+        composeRule.onNodeWithTag("home_hero_hifi_badge")
+            .assertIsDisplayed()
+            .assertTextContains("320")
+        composeRule.onNodeWithText("LOSSLESS", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("HI-FI", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("NOW PLAYING", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("PAUSED", useUnmergedTree = true).assertDoesNotExist()
 
@@ -935,7 +950,7 @@ class HomeRedesignTest {
             assertEquals("Good evening!", formatHomeGreeting(hourOfDay = hour))
         }
         for (hour in 21..23) {
-            assertEquals("Good night!", formatHomeGreeting(hourOfDay = hour))
+            assertEquals("Winding down?", formatHomeGreeting(hourOfDay = hour))
         }
 
         // Dynamic context-aware subheadings: deterministic per sessionSeed/hour, library-aware, never static

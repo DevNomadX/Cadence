@@ -105,7 +105,8 @@ internal class DiscoverFeedGenerator(
         totalListeningMs: Long = 0L,
         historyProfile: ListeningHistoryProfile? = null,
         feedback: List<TrackFeedbackRecord> = emptyList(),
-        playEvents: List<PlayEventRecord> = emptyList()
+        playEvents: List<PlayEventRecord> = emptyList(),
+        routineRefreshNonces: Map<String, Int> = emptyMap()
     ): DiscoverFeed {
         activeHistoryProfile = historyProfile
         val allCleanTracks = libraryTracks
@@ -150,7 +151,8 @@ internal class DiscoverFeedGenerator(
             localHourOfDay = localHourOfDay,
             maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
             historyProfile = activeHistoryProfile,
-            feedbackPenalties = softPenalties
+            feedbackPenalties = softPenalties,
+            discoveryBalance = tuneConfig.discoveryBalance
         ).toStableList()
         val routineMixes = RoutineMixCurator.buildRoutineMixes(
             libraryTracks = cleanTracks,
@@ -161,7 +163,9 @@ internal class DiscoverFeedGenerator(
             engine = engine,
             shuffleNonce = shuffleNonce,
             historyProfile = activeHistoryProfile,
-            feedbackPenalties = softPenalties
+            feedbackPenalties = softPenalties,
+            userDiscoveryBalance = tuneConfig.discoveryBalance,
+            routineRefreshNonces = routineRefreshNonces
         )
 
         // Compute adaptive per-section target so small libraries still spread cleanly with minimal overlap

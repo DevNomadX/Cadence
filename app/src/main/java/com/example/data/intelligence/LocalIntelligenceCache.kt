@@ -87,7 +87,8 @@ data class RoutineMix(
     val timeWindowLabel: String,
     val isActiveNow: Boolean,
     val tracks: StableList<Track>,
-    val tuneConfig: DiscoverTuneConfig
+    val tuneConfig: DiscoverTuneConfig,
+    val reasonLine: String = ""
 )
 
 /**
@@ -447,7 +448,9 @@ object RoutineMixCurator {
         signals: List<PlaybackSignal> = emptyList(),
         shuffleNonce: Int = 0,
         historyProfile: ListeningHistoryProfile? = null,
-        feedbackPenalties: Map<String, Float> = emptyMap()
+        feedbackPenalties: Map<String, Float> = emptyMap(),
+        userDiscoveryBalance: Float = 0.5f,
+        routineRefreshNonces: Map<String, Int> = emptyMap()
     ): StableList<RoutineMix> {
         val clean = libraryTracks
             .filter { it.id.isNotBlank() }
@@ -464,7 +467,9 @@ object RoutineMixCurator {
             maxTracksPerMix = maxTracksPerMix.coerceIn(1, RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE),
             shuffleNonce = shuffleNonce,
             historyProfile = historyProfile,
-            feedbackPenalties = feedbackPenalties
+            feedbackPenalties = feedbackPenalties,
+            userDiscoveryBalance = userDiscoveryBalance,
+            routineRefreshNonces = routineRefreshNonces
         )
     }
 }

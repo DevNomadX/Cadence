@@ -193,16 +193,16 @@ data class Track(
         get() = isLosslessFormat || isHiRes || bitrateKbps >= 320
 
     /**
-     * Tiered badge label for detailed views:
+     * Tiered badge label for detailed and compact views:
      * - "HI-RES" when bitDepth >= 24 or sampleRateHz > 48 kHz
      * - "LOSSLESS" for 16-bit/standard lossless formats
-     * - "HI-FI" for high-bitrate (>= 320 kbps) tracks
+     * - "320" for high-bitrate (>= 320 kbps) lossy tracks (never labeled lossless)
      */
     val hiFiLabel: String
         get() = when {
             isHiRes -> "HI-RES"
             isLosslessFormat -> "LOSSLESS"
-            bitrateKbps >= 320 -> "HI-FI"
+            bitrateKbps >= 320 -> "320"
             else -> ""
         }
 
@@ -271,21 +271,16 @@ data class Track(
         val tierTitle = when (tier) {
             AudioQualityTier.HI_RES -> "HI-RES"
             AudioQualityTier.LOSSLESS -> "LOSSLESS"
-            AudioQualityTier.HIGH_QUALITY -> "HIGH QUALITY"
+            AudioQualityTier.HIGH_QUALITY -> if (bitrateKbps >= 320) "320" else "HIGH QUALITY"
             AudioQualityTier.STANDARD -> "STANDARD"
         }
 
         val secondaryHeadline = when (tier) {
-            AudioQualityTier.HI_RES -> when {
-                bitDepth >= 24 -> "$bitDepth-BIT"
-                sampleRateStr.isNotEmpty() -> sampleRateStr.uppercase(java.util.Locale.US)
-                else -> format
-            }
-            AudioQualityTier.LOSSLESS -> format.ifEmpty {
-                bitDepthStr.uppercase(java.util.Locale.US)
-            }
+            AudioQualityTier.HI_RES, AudioQualityTier.LOSSLESS -> ""
             AudioQualityTier.HIGH_QUALITY, AudioQualityTier.STANDARD -> format.ifEmpty {
-                if (bitrateKbps > 0) "$bitrateKbps KBPS" else sampleRateStr.uppercase(java.util.Locale.US)
+                if (bitrateKbps >= 320) ""
+                else if (bitrateKbps > 0) "$bitrateKbps KBPS"
+                else sampleRateStr.uppercase(java.util.Locale.US)
             }
         }
 

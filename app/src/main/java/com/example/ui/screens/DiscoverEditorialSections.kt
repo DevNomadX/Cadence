@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -67,6 +69,7 @@ import com.example.data.intelligence.DiscoverSection
 import com.example.data.intelligence.DiscoverTuneConfig
 import com.example.data.intelligence.ListeningInsights
 import com.example.data.intelligence.MoodSmartPlaylist
+import com.example.data.intelligence.RecommendationCore
 import com.example.data.intelligence.RoutineMix
 import com.example.data.intelligence.RoutineMixType
 import com.example.data.intelligence.SmartMoodTag
@@ -171,6 +174,7 @@ internal fun DiscoverForThisMomentShelf(
     artworkShape: ExpressiveArtworkShape,
     onPlayRoutineMix: (RoutineMix) -> Unit,
     onInspectInTuneMix: (RoutineMix) -> Unit,
+    onRefreshRoutineMix: ((RoutineMix) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -216,6 +220,7 @@ internal fun DiscoverForThisMomentShelf(
         LazyRow(
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("discover_routine_mixes_row")
@@ -229,9 +234,124 @@ internal fun DiscoverForThisMomentShelf(
                     mix = mix,
                     artworkShape = artworkShape,
                     onPlayMix = { onPlayRoutineMix(mix) },
-                    onInspectTuneMix = { onInspectInTuneMix(mix) }
+                    onInspectTuneMix = { onInspectInTuneMix(mix) },
+                    onRefreshMix = onRefreshRoutineMix?.let { cb -> { cb(mix) } }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RoutineArtworkCollage(
+    tracks: StableList<Track>,
+    artworkShape: ExpressiveArtworkShape,
+    modifier: Modifier = Modifier
+) {
+    val artKey = remember(tracks) {
+        tracks.take(12).joinToString("|") { "${it.id}:${RecommendationCore.routineArtworkKey(it)}" }
+    }
+    val collageTracks = remember(artKey) {
+        val distinctArt = ArrayList<Track>(4)
+        val seenKeys = HashSet<String>(8)
+        for (track in tracks) {
+            val key = RecommendationCore.routineArtworkKey(track)
+            if (seenKeys.add(key)) {
+                distinctArt.add(track)
+                if (distinctArt.size == 4) break
+            }
+        }
+        distinctArt
+    }
+
+    when {
+        collageTracks.size >= 4 -> {
+            Surface(
+                shape = RoutineArtShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                modifier = modifier
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        ExpressiveArtworkFrame(
+                            track = collageTracks[0],
+                            artworkShape = artworkShape,
+                            isPlaying = false,
+                            animateScale = false,
+                            decodeSizePx = 128,
+                            shapeOverride = RectangleShape,
+                            showHairlineBorder = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                        ExpressiveArtworkFrame(
+                            track = collageTracks[1],
+                            artworkShape = artworkShape,
+                            isPlaying = false,
+                            animateScale = false,
+                            decodeSizePx = 128,
+                            shapeOverride = RectangleShape,
+                            showHairlineBorder = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        ExpressiveArtworkFrame(
+                            track = collageTracks[2],
+                            artworkShape = artworkShape,
+                            isPlaying = false,
+                            animateScale = false,
+                            decodeSizePx = 128,
+                            shapeOverride = RectangleShape,
+                            showHairlineBorder = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                        ExpressiveArtworkFrame(
+                            track = collageTracks[3],
+                            artworkShape = artworkShape,
+                            isPlaying = false,
+                            animateScale = false,
+                            decodeSizePx = 128,
+                            shapeOverride = RectangleShape,
+                            showHairlineBorder = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+        collageTracks.isNotEmpty() -> {
+            ExpressiveArtworkFrame(
+                track = collageTracks[0],
+                artworkShape = artworkShape,
+                isPlaying = false,
+                animateScale = false,
+                decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
+                shapeOverride = RoutineArtShape,
+                showHairlineBorder = true,
+                modifier = modifier
+            )
         }
     }
 }
@@ -241,7 +361,8 @@ private fun DiscoverForThisMomentCard(
     mix: RoutineMix,
     artworkShape: ExpressiveArtworkShape,
     onPlayMix: () -> Unit,
-    onInspectTuneMix: () -> Unit
+    onInspectTuneMix: () -> Unit,
+    onRefreshMix: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val high = colorScheme.surfaceContainerHigh
@@ -291,19 +412,23 @@ private fun DiscoverForThisMomentCard(
         stringResource(R.string.discover_mood_track_count_plural, mix.tracks.size)
     }
 
+    val cardWidth = if (mix.isActiveNow) 320.dp else 284.dp
+    val artSize = if (mix.isActiveNow) 84.dp else 72.dp
+    val borderWidth = if (mix.isActiveNow) 1.25.dp else 1.dp
+
     Surface(
         shape = RoutineCardShape,
         color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = BorderStroke(borderWidth, borderColor),
         modifier = Modifier
-            .width(296.dp)
+            .width(cardWidth)
             .testTag("discover_routine_card_${mix.type.id}")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = if (mix.isActiveNow) 16.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (mix.isActiveNow) 14.dp else 12.dp)
         ) {
             // Top bar: 36.dp shaped badge + ACTIVE NOW pill + "${count} tracks >" action
             Row(
@@ -383,29 +508,24 @@ private fun DiscoverForThisMomentCard(
                 }
             }
 
-            // Middle: 76.dp rounded-18.dp cover art beside mix title & 2-line description
+            // Middle: cached 2×2 artwork collage beside mix title, description & real-data reason line
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (leadTrack != null) {
-                    ExpressiveArtworkFrame(
-                        track = leadTrack,
+                    RoutineArtworkCollage(
+                        tracks = mix.tracks,
                         artworkShape = artworkShape,
-                        isPlaying = false,
-                        animateScale = false,
-                        decodeSizePx = FAST_THUMBNAIL_DECODE_PX,
-                        shapeOverride = RoutineArtShape,
-                        showHairlineBorder = true,
                         modifier = Modifier
-                            .size(76.dp)
+                            .size(artSize)
                             .testTag("discover_routine_art_${mix.type.id}")
                     )
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = mix.title,
@@ -425,13 +545,28 @@ private fun DiscoverForThisMomentCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (mix.reasonLine.isNotBlank()) {
+                        Text(
+                            text = mix.reasonLine,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = if (mix.isActiveNow) colorScheme.primary else colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .testTag("discover_routine_reason_${mix.type.id}")
+                        )
+                    }
                 }
             }
 
-            // Bottom equal-width pills: Play Mix + Tune Mix
+            // Bottom row: equal-width Play Mix + Tune Mix pills + optional per-card Refresh button
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -452,21 +587,22 @@ private fun DiscoverForThisMomentCard(
                             .height(42.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = stringResource(R.string.discover_routine_play_mix),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -491,7 +627,7 @@ private fun DiscoverForThisMomentCard(
                             .height(42.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
@@ -499,15 +635,41 @@ private fun DiscoverForThisMomentCard(
                                 imageVector = CadenceIcons.Tune,
                                 contentDescription = null,
                                 tint = colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.discover_routine_inspect_tune),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+
+                if (onRefreshMix != null) {
+                    IconButton(
+                        onClick = onRefreshMix,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("discover_routine_refresh_${mix.type.id}")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colorScheme.surfaceContainerHighest.opaqueOver(cardColor, 0.94f),
+                            contentColor = colorScheme.onSurfaceVariant,
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.30f)),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.discover_routine_refresh_cd, mix.title),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -524,7 +686,8 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
     artworkShape: ExpressiveArtworkShape = ExpressiveArtworkShape.SQUIRCLE,
     onPlayMoodPlaylist: (StableList<Track>) -> Unit,
     onSeeAllMoods: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetQueueSource: (String) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val pillBg = remember(colorScheme.surfaceContainerHigh, colorScheme.background) {
@@ -609,18 +772,21 @@ internal fun DiscoverMoodPlaylistsEditorialShelf(
         ) {
             items(
                 items = playlists,
-                key = { playlist -> "discover_mood_${playlist.mood.name}" },
+                key = { playlist -> "discover_mood_${playlist.collectionId}" },
                 contentType = { "discover_mood_card" }
             ) { playlist ->
-                val onClick = remember(playlist.tracks, onPlayMoodPlaylist) {
-                    { onPlayMoodPlaylist(playlist.tracks) }
+                val onClick = remember(playlist.tracks, playlist.title, onPlayMoodPlaylist, onSetQueueSource) {
+                    {
+                        onSetQueueSource(playlist.title)
+                        onPlayMoodPlaylist(playlist.tracks)
+                    }
                 }
 
                 MoodCollectionCard(
                     playlist = playlist,
                     artworkShape = artworkShape,
                     colorScheme = colorScheme,
-                    testTag = "discover_mood_card_${playlist.mood.id}",
+                    testTag = "discover_mood_card_${playlist.collectionId}",
                     onClick = onClick
                 )
             }

@@ -1432,7 +1432,7 @@ class CadenceValidationTest {
         )
         assertTrue(highBitrateMp3.isHiFi)
         assertFalse(highBitrateMp3.isLosslessFormat)
-        assertEquals("HI-FI", highBitrateMp3.hiFiLabel)
+        assertEquals("320", highBitrateMp3.hiFiLabel)
         assertEquals("320 kbps MP3", highBitrateMp3.hiFiSpecSummary)
 
         val standardMp3 = Track(
@@ -1593,7 +1593,7 @@ class CadenceValidationTest {
 
         composeRule.onNodeWithTag("track_hifi_badge_row_hifi")
             .assertIsDisplayed()
-            .assertTextContains("HI-FI")
+            .assertTextContains("HI-RES")
         composeRule.onNodeWithTag("track_hifi_badge_row_std").assertDoesNotExist()
 
         val hiFiHeight = composeRule.onNodeWithTag("track_row_row_hifi").getUnclippedBoundsInRoot().height.value
@@ -1694,7 +1694,7 @@ class CadenceValidationTest {
         // 1. Hi-Res FLAC collapsed pill shows tier + headline spec, expanded reveals all 4 real specs
         composeRule.onNodeWithTag("now_playing_hifi_badge")
             .assertIsDisplayed()
-            .assertTextContains("HI-RES • 24-BIT")
+            .assertTextContains("HI-RES")
         composeRule.onNodeWithTag("now_playing_audio_specs_panel").assertDoesNotExist()
 
         composeRule.onNodeWithTag("now_playing_hifi_badge").performClick()

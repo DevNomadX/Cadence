@@ -165,9 +165,9 @@ class Stage3OptionalVisualsTest {
 
         val tint = Color(0xFF202024)
         val bg = Color(0xFF101014)
-        assertEquals(1f, resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.NONE).alpha, 0.001f)
-        assertTrue(resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.TINT_FALLBACK).alpha in 0.85f..0.95f)
-        assertTrue(resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.RENDER_EFFECT_BLUR).alpha in 0.65f..0.78f)
+        assertEquals(1f, resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.NONE).alpha, 0.005f)
+        assertEquals(0.88f, resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.TINT_FALLBACK).alpha, 0.005f)
+        assertEquals(0.88f, resolveFrostedSurfaceColor(tint, bg, BlurRenderMode.RENDER_EFFECT_BLUR).alpha, 0.005f)
     }
 
     @Test

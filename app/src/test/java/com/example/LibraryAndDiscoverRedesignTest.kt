@@ -402,11 +402,11 @@ class LibraryAndDiscoverRedesignTest {
         val routineCardBounds = composeRule
             .onNodeWithTag("discover_routine_card_${activeRoutine.type.id}")
             .getUnclippedBoundsInRoot()
-        assertEquals(296f, routineCardBounds.width.value, 3f)
+        assertEquals(320f, routineCardBounds.width.value, 3f)
         val routineArtBounds = composeRule
             .onNodeWithTag("discover_routine_art_${activeRoutine.type.id}")
             .getUnclippedBoundsInRoot()
-        assertEquals(76f, routineArtBounds.width.value, 2f)
+        assertEquals(84f, routineArtBounds.width.value, 2f)
         composeRule.onNodeWithTag("discover_routine_play_${activeRoutine.type.id}").performClick()
         assertTrue(playedTracksCount > 0)
 
@@ -417,7 +417,7 @@ class LibraryAndDiscoverRedesignTest {
         composeRule.onNodeWithTag("discover_mood_playlists_see_all").assertIsDisplayed()
         val firstMood = feed.moodPlaylists.first { it.tracks.isNotEmpty() }
         val moodTileBounds = composeRule
-            .onNodeWithTag("discover_mood_card_${firstMood.mood.id}")
+            .onNodeWithTag("discover_mood_card_${firstMood.collectionId}")
             .getUnclippedBoundsInRoot()
         assertEquals(232f, moodTileBounds.width.value, 2f)
         assertEquals(144f, moodTileBounds.height.value, 2f)

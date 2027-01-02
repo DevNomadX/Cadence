@@ -102,6 +102,7 @@ import com.example.data.library.ScanState
 import com.example.data.toStableList
 import com.example.ui.components.AddToPlaylistSheetContent
 import com.example.ui.components.AudioPulseBars
+import com.example.ui.components.AudioQualityBadgeStyle
 import com.example.ui.components.ExpressiveArtworkFrame
 import com.example.ui.components.FAST_THUMBNAIL_DECODE_PX
 import com.example.ui.components.FastListThumbnailShape
@@ -109,6 +110,7 @@ import com.example.ui.components.ImportSourcesSheetContent
 import com.example.ui.components.PlaylistNameDialog
 import com.example.ui.components.TrackActionsSheetContent
 import com.example.ui.components.TrackDetailsDialog
+import com.example.ui.components.UnifiedAudioQualityBadge
 import com.example.ui.components.cadenceAnimateItem
 import com.example.ui.components.foundation.CadenceCircleActionButton
 import com.example.ui.components.rememberListItemAnimationsEnabled
@@ -177,7 +179,8 @@ fun LibraryScreen(
     searchFocusNonce: Int = 0,
     isActiveTab: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetQueueSource: (String) -> Unit = {}
 ) {
     var showImportSheet by remember { mutableStateOf(false) }
     var activeTrackForMenu by remember { mutableStateOf<Track?>(null) }
@@ -402,11 +405,40 @@ fun LibraryScreen(
         uiState.allTracks.count { it.isFavorite }
     }
 
-    val onSelectDisplayedTrack = remember(filteredDisplayedTracks, onSelectTrack) {
-        { track: Track -> onSelectTrack(track, filteredDisplayedTracks) }
+    val searchSourceLabel = stringResource(R.string.queue_source_search)
+    val selectionSourceLabel = stringResource(R.string.queue_source_selection)
+    val librarySourceLabel = stringResource(R.string.queue_source_library)
+    val likedSourceLabel = stringResource(R.string.home_shortcut_liked)
+    val mostPlayedSourceLabel = stringResource(R.string.home_shortcut_most_played)
+    val recentSourceLabel = stringResource(R.string.home_recently_played)
+    val displayedSourceLabel = when {
+        uiState.searchQuery.isNotBlank() -> searchSourceLabel
+        uiState.category == LibraryCategory.FAVORITES -> likedSourceLabel
+        uiState.category == LibraryCategory.MOST_PLAYED -> mostPlayedSourceLabel
+        uiState.category == LibraryCategory.RECENT -> recentSourceLabel
+        else -> librarySourceLabel
     }
-    val onSelectDrillTrack = remember(uiState.drillDownTracks, onSelectTrack) {
-        { track: Track -> onSelectTrack(track, uiState.drillDownTracks) }
+    val drillSourceLabel = when (val dd = uiState.drillDown) {
+        is LibraryDrillDown.Album -> dd.albumName
+        is LibraryDrillDown.Artist -> dd.artistName
+        is LibraryDrillDown.Folder -> dd.folderName
+        is LibraryDrillDown.Genre -> dd.genreName
+        is LibraryDrillDown.Language -> dd.languageName
+        is LibraryDrillDown.Playlist -> dd.playlistName
+        null -> librarySourceLabel
+    }
+
+    val onSelectDisplayedTrack = remember(filteredDisplayedTracks, onSelectTrack, displayedSourceLabel, onSetQueueSource) {
+        { track: Track ->
+            onSetQueueSource(displayedSourceLabel)
+            onSelectTrack(track, filteredDisplayedTracks)
+        }
+    }
+    val onSelectDrillTrack = remember(uiState.drillDownTracks, onSelectTrack, drillSourceLabel, onSetQueueSource) {
+        { track: Track ->
+            onSetQueueSource(drillSourceLabel)
+            onSelectTrack(track, uiState.drillDownTracks)
+        }
     }
     val onOpenBentoCategory = remember(onCategoryChange) {
         { category: LibraryCategory -> onCategoryChange(category) }
@@ -460,6 +492,7 @@ fun LibraryScreen(
                         onToggleSelectAll = onToggleSelectAll,
                         onPlaySelected = {
                             if (selectedTracks.isNotEmpty()) {
+                                onSetQueueSource(selectionSourceLabel)
                                 onPlayTracks(selectedTracks, false)
                             }
                             selectedTrackIds = emptySet()
@@ -648,7 +681,10 @@ fun LibraryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Button(
-                                        onClick = { onPlayTracks(drillTracks, false) },
+                                        onClick = {
+                                            onSetQueueSource(drillSourceLabel)
+                                            onPlayTracks(drillTracks, false)
+                                        },
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .weight(1f)
@@ -659,7 +695,10 @@ fun LibraryScreen(
                                         Text(stringResource(R.string.action_play_all))
                                     }
                                     FilledTonalButton(
-                                        onClick = { onPlayTracks(drillTracks, true) },
+                                        onClick = {
+                                            onSetQueueSource(drillSourceLabel)
+                                            onPlayTracks(drillTracks, true)
+                                        },
                                         shape = CircleShape,
                                         modifier = Modifier
                                             .weight(1f)
@@ -763,6 +802,7 @@ fun LibraryScreen(
                                     sortOrder = uiState.sortOrder,
                                     onShuffleClick = {
                                         if (filteredDisplayedTracks.isNotEmpty()) {
+                                            onSetQueueSource(displayedSourceLabel)
                                             onPlayTracks(filteredDisplayedTracks, true)
                                         }
                                     },
@@ -858,7 +898,10 @@ fun LibraryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         Button(
-                                            onClick = { onPlayTracks(tracks, false) },
+                                            onClick = {
+                                                onSetQueueSource(displayedSourceLabel)
+                                                onPlayTracks(tracks, false)
+                                            },
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
@@ -869,7 +912,10 @@ fun LibraryScreen(
                                             Text(stringResource(R.string.action_play_all))
                                         }
                                         FilledTonalButton(
-                                            onClick = { onPlayTracks(tracks, true) },
+                                            onClick = {
+                                                onSetQueueSource(displayedSourceLabel)
+                                                onPlayTracks(tracks, true)
+                                            },
                                             shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
@@ -1718,29 +1764,17 @@ private fun LibraryTrackRow(
                         softWrap = false
                     )
                     if (track.isHiFi) {
-                        val hifiCd = stringResource(R.string.badge_hifi_cd, hiFiLabel)
-                        Box(
-                            modifier = Modifier
-                                .background(color = hiFiBadgeColor, shape = CompactHiFiShape)
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = hifiCd
-                                }
-                                .testTag("track_hifi_badge_${track.id}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = hiFiLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 12.sp,
-                                    letterSpacing = 0.3.sp
-                                ),
-                                color = hiFiBadgeTextColor,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                        val rowBg = when {
+                            isSelected -> selectedRowColor
+                            isCurrent -> activeColor
+                            else -> idleColor
                         }
+                        UnifiedAudioQualityBadge(
+                            track = track,
+                            style = AudioQualityBadgeStyle.COMPACT_LIST,
+                            backgroundBehind = rowBg,
+                            modifier = Modifier.testTag("track_hifi_badge_${track.id}")
+                        )
                     }
                 }
             }

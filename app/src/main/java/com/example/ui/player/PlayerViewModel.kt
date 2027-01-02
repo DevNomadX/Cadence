@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
 import com.example.data.LanguageShelfItem
@@ -117,7 +118,8 @@ data class NowPlayingUiState(
     val playbackSpeed: Float = 1.0f,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
-    val isInitialLibraryLoaded: Boolean = true
+    val isInitialLibraryLoaded: Boolean = true,
+    val queueSourceLabel: String = ""
 )
 
 @Immutable
@@ -253,6 +255,7 @@ class PlayerViewModel private constructor(
     private val tuneSessionCounter = AtomicLong(0L)
 
     private val sleepTimerFlow = MutableStateFlow(SleepTimerState())
+    private val queueSourceOverrideFlow = MutableStateFlow<String?>(null)
     val sleepTimerState: StateFlow<SleepTimerState> = sleepTimerFlow.asStateFlow()
 
     val scanState: StateFlow<ScanState> get() = libraryRepo.scanState
@@ -266,6 +269,7 @@ class PlayerViewModel private constructor(
     private val discoverRefreshNonceFlow = MutableStateFlow(
         PreferencesRepository.readStartupDiscoverRefreshNonce(application)
     )
+    private val routineRefreshNoncesFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val discoverTuneConfigFlow = MutableStateFlow(
         DiscoverTuneConfig(discoveryBalance = initialDiscoveryBalance)
     )
@@ -313,6 +317,35 @@ class PlayerViewModel private constructor(
             SharingStarted.WhileSubscribed(5_000L),
             PreferencesRepository.readStartupPauseListeningHistory(application)
         )
+
+    val displayNameState: StateFlow<String> = preferencesRepo.displayNameFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000L),
+            PreferencesRepository.readStartupDisplayName(application)
+        )
+
+    private val _daysSinceLastVisitState: MutableStateFlow<Int> = MutableStateFlow(
+        run {
+            val todayEpochDay = com.example.ui.screens.currentLocalEpochDay()
+            val previousVisitDay = PreferencesRepository.readStartupLastHomeVisitEpochDay(application)
+            if (previousVisitDay in 0L until todayEpochDay) {
+                (todayEpochDay - previousVisitDay).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            } else {
+                0
+            }
+        }
+    )
+    val daysSinceLastVisitState: StateFlow<Int> = _daysSinceLastVisitState.asStateFlow()
+
+    init {
+        if (runStartupSync) {
+            val todayEpochDay = com.example.ui.screens.currentLocalEpochDay()
+            viewModelScope.launch {
+                preferencesRepo.recordHomeVisitEpochDay(todayEpochDay)
+            }
+        }
+    }
 
     val suppressedTracksState: StateFlow<StableList<Track>> = combine(
         libraryRepo.trackFeedbackFlow,
@@ -443,11 +476,18 @@ class PlayerViewModel private constructor(
         .map { prefs -> prefs.sortOrder to prefs.minTrackDurationSec }
         .distinctUntilChanged()
 
+    private val queueSourceLabelFlow = combine(
+        preferencesRepo.queueSourceLabelFlow,
+        queueSourceOverrideFlow
+    ) { persisted, override -> override ?: persisted }
+        .distinctUntilChanged()
+
     val nowPlayingState: StateFlow<NowPlayingUiState> = combine(
         libraryRepo.allTracksFlow,
         playbackController.playbackState,
-        nowPlayingPrefsFlow
-    ) { allTracks, playback, prefs ->
+        nowPlayingPrefsFlow,
+        queueSourceLabelFlow
+    ) { allTracks, playback, prefs, queueSourceLabel ->
         val minDurMs = prefs.minTrackDurationSec * 1000L
         val eligibleTracks = if (minDurMs > 0L) allTracks.filter { it.durationMs >= minDurMs } else allTracks
         val trackMap = allTracks.associateBy { it.id }
@@ -473,7 +513,8 @@ class PlayerViewModel private constructor(
             playbackSpeed = if (playback.isConnected) playback.playbackSpeed else prefs.playbackSpeed,
             shuffleEnabled = if (playback.isConnected) playback.shuffleEnabled else prefs.shuffleEnabled,
             repeatMode = if (playback.isConnected) playback.repeatMode else prefs.repeatMode,
-            isInitialLibraryLoaded = true
+            isInitialLibraryLoaded = true,
+            queueSourceLabel = queueSourceLabel
         )
     }
         .distinctUntilChanged()
@@ -481,7 +522,10 @@ class PlayerViewModel private constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = NowPlayingUiState(isInitialLibraryLoaded = false)
+            initialValue = NowPlayingUiState(
+                isInitialLibraryLoaded = false,
+                queueSourceLabel = PreferencesRepository.readStartupQueueSourceLabel(application)
+            )
         )
 
     private data class FilterInputs(
@@ -613,18 +657,21 @@ class PlayerViewModel private constructor(
     private data class HomeContextTrigger(
         val nonce: Int,
         val feedback: List<TrackFeedbackRecord>,
-        val playEvents: List<PlayEventRecord>
+        val playEvents: List<PlayEventRecord>,
+        val discoveryBalance: Float
     )
 
     private val homeContextTriggerFlow = combine(
         discoverRefreshNonceFlow,
         libraryRepo.trackFeedbackFlow,
-        libraryRepo.playEventsFlow
-    ) { nonce, feedback, playEvents ->
+        libraryRepo.playEventsFlow,
+        discoveryBalanceState
+    ) { nonce, feedback, playEvents, discoveryBalance ->
         HomeContextTrigger(
             nonce = nonce,
             feedback = feedback,
-            playEvents = playEvents
+            playEvents = playEvents,
+            discoveryBalance = discoveryBalance
         )
     }.distinctUntilChanged()
 
@@ -655,7 +702,7 @@ class PlayerViewModel private constructor(
             nowMs = nowMs
         )
 
-        // Lock Daily Picks per calendar day + refresh nonce via MusicIntelligenceEngine with feedback & history
+        // Lock Daily Picks per calendar day + refresh nonce + discovery balance via MusicIntelligenceEngine
         val dailyPicks = libraryRepo.recommendationSnapshots.ensureDailyPicksLocked(
             dateKey = dateKey,
             eligibleTracks = eligible,
@@ -664,6 +711,7 @@ class PlayerViewModel private constructor(
             historyProfile = historyProfile,
             feedback = homeCtx.feedback,
             refreshNonce = homeCtx.nonce,
+            discoveryBalance = homeCtx.discoveryBalance,
             engine = intelligenceEngine
         ).toStableList()
 
@@ -693,23 +741,28 @@ class PlayerViewModel private constructor(
         val suppressedIds = directPenalties.keys
             .filter { TrackFeedbackDecay.isActivelySuppressed(it, directPenalties) }
             .toSet()
+        val homeBalanceKey = com.example.data.intelligence.RecommendationSnapshotRepository
+            .discoveryBalanceKey(homeCtx.discoveryBalance)
+        val homeBalanceSuffix = if (homeBalanceKey.isEmpty()) "" else ":$homeBalanceKey"
         val rawMoodCollections = intelligenceEngine.buildMoodPlaylists(
             tracks = eligible,
             nowMs = nowMs,
             maxTracksPerMood = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
             historyProfile = historyProfile,
-            feedback = homeCtx.feedback
+            feedback = homeCtx.feedback,
+            discoveryBalance = homeCtx.discoveryBalance
         )
         val lockedMoodCollections = rawMoodCollections.mapNotNull { moodPl ->
             val lockedTracks = libraryRepo.recommendationSnapshots.ensureSessionLocked(
-                sessionId = "mood:${moodPl.mood.id}:$dateKey:r${homeCtx.nonce}",
-                contextKey = "mood_${moodPl.mood.id}",
+                sessionId = "mood:${moodPl.collectionId}:$dateKey:r${homeCtx.nonce}$homeBalanceSuffix",
+                contextKey = "mood_${moodPl.collectionId}",
                 candidateTrackIds = moodPl.tracks.map { it.id },
                 eligibleTrackIds = eligibleIds,
                 suppressedTrackIds = suppressedIds,
                 nowMs = nowMs
             )
-            if (lockedTracks.isEmpty()) null else moodPl.copy(tracks = lockedTracks.toStableList())
+            if (lockedTracks.size < RecommendationCore.MIN_MOOD_COLLECTION_TRACKS) null
+            else moodPl.copy(tracks = lockedTracks.toStableList())
         }.toStableList()
 
         HomeUiState(
@@ -733,19 +786,22 @@ class PlayerViewModel private constructor(
     private data class DiscoverContextTrigger(
         val nonce: Int,
         val dateKey: String,
-        val activeTuneSessionId: String?
+        val activeTuneSessionId: String?,
+        val routineRefreshNonces: Map<String, Int>
     )
 
     private val discoverContextTriggerFlow = combine(
         discoverRefreshNonceFlow,
         currentDateKeyFlow,
         currentTimeContextSlotFlow,
-        activeTuneSessionIdFlow
-    ) { nonce, dateKey, _, activeTuneSessionId ->
+        activeTuneSessionIdFlow,
+        routineRefreshNoncesFlow
+    ) { nonce, dateKey, _, activeTuneSessionId, routineNonces ->
         DiscoverContextTrigger(
             nonce = nonce,
             dateKey = dateKey,
-            activeTuneSessionId = activeTuneSessionId
+            activeTuneSessionId = activeTuneSessionId,
+            routineRefreshNonces = routineNonces
         )
     }.distinctUntilChanged()
 
@@ -827,17 +883,24 @@ class PlayerViewModel private constructor(
                 totalListeningMs = totalListeningMs,
                 historyProfile = historyProfile,
                 feedback = filterAndHistory.feedback,
-                playEvents = filterAndHistory.playEvents
+                playEvents = filterAndHistory.playEvents,
+                routineRefreshNonces = trigger.routineRefreshNonces
             )
 
-            // Lock all Context-Aware Routine Mixes in Room under distinct "${dateKey}_${routineId}" session keys
+            val discoverBalanceKey = com.example.data.intelligence.RecommendationSnapshotRepository
+                .discoveryBalanceKey(tuneConfig.discoveryBalance)
+            val discoverBalanceSuffix = if (discoverBalanceKey.isEmpty()) "" else ":$discoverBalanceKey"
+
+            // Lock all Context-Aware Routine Mixes in Room under distinct date + routine + balance session keys
             val lockedRoutineMixes = libraryRepo.recommendationSnapshots.ensureRoutineMixesLocked(
                 dateKey = dateKey,
                 routineMixes = feed.routineMixes,
                 eligibleTrackIds = eligibleIds,
                 suppressedTrackIds = suppressedIds,
                 refreshNonce = nonce,
-                nowMs = nowMs
+                discoveryBalance = tuneConfig.discoveryBalance,
+                nowMs = nowMs,
+                routineRefreshNonces = trigger.routineRefreshNonces
             ).map { mix ->
                 mix.copy(tracks = MixFlowSequencer.orderSmoothly(mix.tracks).toStableList())
             }.filter { it.tracks.isNotEmpty() }.toStableList()
@@ -845,14 +908,14 @@ class PlayerViewModel private constructor(
             // Lock all Mood Playlists in Room (up to 10 distinct tracks per sessionId)
             val lockedMoodPlaylists = feed.moodPlaylists.mapNotNull { moodPl ->
                 val lockedTracks = libraryRepo.recommendationSnapshots.ensureSessionLocked(
-                    sessionId = "mood:${moodPl.mood.id}:$dateKey:r$nonce",
-                    contextKey = "mood_${moodPl.mood.id}",
+                    sessionId = "mood:${moodPl.collectionId}:$dateKey:r$nonce$discoverBalanceSuffix",
+                    contextKey = "mood_${moodPl.collectionId}",
                     candidateTrackIds = moodPl.tracks.map { it.id },
                     eligibleTrackIds = eligibleIds,
                     suppressedTrackIds = suppressedIds,
                     nowMs = nowMs
                 )
-                if (lockedTracks.isEmpty()) {
+                if (lockedTracks.size < RecommendationCore.MIN_MOOD_COLLECTION_TRACKS) {
                     null
                 } else {
                     moodPl.copy(tracks = MixFlowSequencer.orderSmoothly(lockedTracks).toStableList())
@@ -866,8 +929,8 @@ class PlayerViewModel private constructor(
                     DiscoverCategory.SMART_MIX -> trigger.activeTuneSessionId
                         ?: "smart_mix:$dateKey:r$nonce:$tuneSignature"
                     DiscoverCategory.CONTINUE_THE_VIBE ->
-                        "discover:${section.category.id}:${feed.anchorTrackId ?: "none"}:$dateKey:r$nonce"
-                    else -> "discover:${section.category.id}:$dateKey:r$nonce"
+                        "discover:${section.category.id}:${feed.anchorTrackId ?: "none"}:$dateKey:r$nonce$discoverBalanceSuffix"
+                    else -> "discover:${section.category.id}:$dateKey:r$nonce$discoverBalanceSuffix"
                 }
                 val rawLocked = libraryRepo.recommendationSnapshots.ensureSessionLocked(
                     sessionId = sessionId,
@@ -1201,8 +1264,31 @@ class PlayerViewModel private constructor(
         playbackController.togglePlayPause()
     }
 
-    fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
+    fun setQueueSourceLabel(label: String) {
+        val safeLabel = label.trim().take(PreferencesRepository.MAX_QUEUE_SOURCE_LABEL_LENGTH)
+        queueSourceOverrideFlow.value = safeLabel
+        viewModelScope.launch {
+            preferencesRepo.setQueueSourceLabel(safeLabel)
+        }
+    }
+
+    fun setDisplayName(name: String) {
+        val safeName = com.example.ui.screens.sanitizeGreetingName(name)
+        viewModelScope.launch {
+            preferencesRepo.setDisplayName(safeName)
+        }
+    }
+
+    fun playTracks(
+        tracks: List<Track>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        sourceLabel: String? = null
+    ) {
         if (tracks.isEmpty()) return
+        if (sourceLabel != null) {
+            setQueueSourceLabel(sourceLabel)
+        }
         val ordered = if (shuffle) tracks.shuffled() else tracks
         val safeIdx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
         viewModelScope.launch {
@@ -1219,10 +1305,14 @@ class PlayerViewModel private constructor(
         }
     }
 
-    fun selectTrackFromList(track: Track, contextTracks: List<Track>) {
+    fun selectTrackFromList(
+        track: Track,
+        contextTracks: List<Track>,
+        sourceLabel: String? = null
+    ) {
         val list = contextTracks.ifEmpty { libraryState.value.allTracks }
         val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playTracks(list, startIndex = idx, shuffle = false)
+        playTracks(list, startIndex = idx, shuffle = false, sourceLabel = sourceLabel)
     }
 
     fun selectQueueIndex(index: Int) {
@@ -1434,7 +1524,12 @@ class PlayerViewModel private constructor(
             if (tracks.isEmpty()) {
                 showSnackbar("This playlist is empty")
             } else {
-                playTracks(tracks, startIndex = 0, shuffle = shuffle)
+                val playlistName = playlistsState.value
+                    .firstOrNull { it.id == playlistId }
+                    ?.name
+                    ?.takeIf { it.isNotBlank() }
+                    ?: getApplication<Application>().getString(R.string.queue_source_playlist)
+                playTracks(tracks, startIndex = 0, shuffle = shuffle, sourceLabel = playlistName)
             }
         }
     }
@@ -1793,11 +1888,18 @@ class PlayerViewModel private constructor(
 
     fun refreshDiscoverFeed() {
         activeTuneSessionIdFlow.value = null
+        routineRefreshNoncesFlow.value = emptyMap()
         val nextNonce = discoverRefreshNonceFlow.value + 1
         discoverRefreshNonceFlow.value = nextNonce
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { preferencesRepo.setDiscoverRefreshNonce(nextNonce) }
         }
+    }
+
+    fun refreshRoutineMix(routineId: String) {
+        val current = routineRefreshNoncesFlow.value
+        val nextCount = (current[routineId] ?: 0) + 1
+        routineRefreshNoncesFlow.value = current + (routineId to nextCount)
     }
 
     fun refreshDiscoverMixesFromSettings() {
@@ -2082,6 +2184,8 @@ class PlayerViewModel private constructor(
                 )
             }
             val queue = listOf(seedTrack) + radio.tracks
+            val radioLabel = getApplication<Application>().getString(R.string.queue_source_song_radio)
+            setQueueSourceLabel(radioLabel)
             playbackController.setQueue(
                 tracks = queue,
                 startIndex = 0,

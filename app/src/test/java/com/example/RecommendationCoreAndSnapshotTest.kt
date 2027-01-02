@@ -793,7 +793,7 @@ class RecommendationCoreAndSnapshotTest {
             }
 
             val lockedRoutineIds = initialDiscover.routineMixes.associate { it.type to it.tracks.map { t -> t.id } }
-            val lockedMoodIds = initialDiscover.moodPlaylists.associate { it.mood to it.tracks.map { t -> t.id } }
+            val lockedMoodIds = initialDiscover.moodPlaylists.associate { it.collectionId to it.tracks.map { t -> t.id } }
             val lockedMadeForYouIds = initialDiscover.sections
                 .first { it.category == DiscoverCategory.MADE_FOR_YOU }
                 .tracks.map { it.id }
@@ -806,9 +806,9 @@ class RecommendationCoreAndSnapshotTest {
                 assertEquals("Routine mix $type must lock at 10 tracks", 10, ids.size)
                 assertEquals("Routine mix $type must contain distinct tracks", 10, ids.toSet().size)
             }
-            lockedMoodIds.forEach { (mood, ids) ->
-                assertEquals("Mood playlist $mood must lock at 10 tracks", 10, ids.size)
-                assertEquals("Mood playlist $mood must contain distinct tracks", 10, ids.toSet().size)
+            lockedMoodIds.forEach { (collectionId, ids) ->
+                assertEquals("Mood playlist $collectionId must lock at 10 tracks", 10, ids.size)
+                assertEquals("Mood playlist $collectionId must contain distinct tracks", 10, ids.toSet().size)
             }
             assertEquals("Made for You must lock at 10 tracks", 10, lockedMadeForYouIds.size)
             assertEquals("Smart Mix must lock at 10 tracks", 10, lockedSmartMixIds.size)
@@ -867,8 +867,8 @@ class RecommendationCoreAndSnapshotTest {
             }
             afterPlaybackDiscover.moodPlaylists.forEach { moodPl ->
                 assertEquals(
-                    "Mood playlist ${moodPl.mood} must not mutate during playback",
-                    lockedMoodIds[moodPl.mood],
+                    "Mood playlist ${moodPl.collectionId} must not mutate during playback",
+                    lockedMoodIds[moodPl.collectionId],
                     moodPl.tracks.map { it.id }
                 )
             }

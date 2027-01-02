@@ -1086,7 +1086,9 @@ class MusicIntelligenceAndPerfTest {
         assertTrue("Drag handle must sit above 4-element header", dragHandleBounds.bottom <= minimizeBounds.top + 1.dp)
         assertEquals("Minimize button touch target must be 48dp wide", 48f, (minimizeBounds.right - minimizeBounds.left).value, 1f)
         assertEquals("Minimize button touch target must be 48dp tall", 48f, (minimizeBounds.bottom - minimizeBounds.top).value, 1f)
-        assertEquals("Status pill must be 42dp tall", 42f, (statusPillBounds.bottom - statusPillBounds.top).value, 1f)
+        assertEquals("Status pill touch target must be 48dp tall", 48f, (statusPillBounds.bottom - statusPillBounds.top).value, 1f)
+        val statusPillVisualBounds = composeRule.onNodeWithTag("now_playing_status_pill_visual", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals("Status pill visual must be 42dp tall", 42f, (statusPillVisualBounds.bottom - statusPillVisualBounds.top).value, 1f)
         assertEquals("Left Minimize -> Status pill gap must be 8dp", 8f, (statusPillBounds.left - minimizeBounds.right).value, 1f)
         assertEquals("Audio output button touch target must be 48dp wide", 48f, (outputBounds.right - outputBounds.left).value, 1f)
         assertEquals("Audio output button touch target must be 48dp tall", 48f, (outputBounds.bottom - outputBounds.top).value, 1f)
@@ -1095,12 +1097,12 @@ class MusicIntelligenceAndPerfTest {
         assertEquals("Right Output -> Queue gap must be 8dp", 8f, (queueBounds.left - outputBounds.right).value, 1f)
         assertTrue("Status pill must not overlap Audio output circle", statusPillBounds.right < outputBounds.left)
 
-        // Verify accessible 48dp outer touch target wrapping the Audio Quality Pill with 14dp 3-bar waveform icon and 14dp trailing chevron
+        // Verify accessible 48dp outer touch target wrapping the Audio Quality Pill with 14dp Hi-Res four-point star icon and 14dp trailing chevron
         val badgeBounds = composeRule.onNodeWithTag("now_playing_hifi_badge").getUnclippedBoundsInRoot()
         assertEquals("Audio quality pill touch target height must be 48dp", 48f, (badgeBounds.bottom - badgeBounds.top).value, 1f)
-        val waveIconBounds = composeRule.onNodeWithTag("audio_badge_waveform_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(14f, (waveIconBounds.right - waveIconBounds.left).value, 1f)
-        assertEquals(14f, (waveIconBounds.bottom - waveIconBounds.top).value, 1f)
+        val starIconBounds = composeRule.onNodeWithTag("audio_badge_star_icon", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(14f, (starIconBounds.right - starIconBounds.left).value, 1f)
+        assertEquals(14f, (starIconBounds.bottom - starIconBounds.top).value, 1f)
         val chevronBounds = composeRule.onNodeWithTag("audio_badge_chevron", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(14f, (chevronBounds.right - chevronBounds.left).value, 1f)
         assertEquals(14f, (chevronBounds.bottom - chevronBounds.top).value, 1f)
@@ -1148,15 +1150,15 @@ class MusicIntelligenceAndPerfTest {
         assertTrue("Play->Next gap must be >= 7dp", nextBounds.left - playBounds.right >= 7.dp)
         assertTrue("Next->Repeat gap must be >= 7dp", repeatBounds.left - nextBounds.right >= 7.dp)
 
-        // Verify 40dp bottom shortcut pills with 10dp spacing and generous 24dp bottom clearance
+        // Verify 40dp bottom shortcut pills with 8dp spacing and generous 24dp bottom clearance
         val lyricsBounds = composeRule.onNodeWithTag("lyrics_pill").getUnclippedBoundsInRoot()
         val timerBounds = composeRule.onNodeWithTag("timer_pill").getUnclippedBoundsInRoot()
         val moodBounds = composeRule.onNodeWithTag("match_mood_pill").getUnclippedBoundsInRoot()
         assertEquals("Lyrics pill touch target height must be 48dp", 48f, (lyricsBounds.bottom - lyricsBounds.top).value, 1f)
         assertEquals("Timer pill touch target height must be 48dp", 48f, (timerBounds.bottom - timerBounds.top).value, 1f)
         assertEquals("Match Mood pill touch target height must be 48dp", 48f, (moodBounds.bottom - moodBounds.top).value, 1f)
-        assertEquals("Lyrics -> Timer gap must be 10dp", 10f, (timerBounds.left - lyricsBounds.right).value, 1f)
-        assertEquals("Timer -> Match Mood gap must be 10dp", 10f, (moodBounds.left - timerBounds.right).value, 1f)
+        assertEquals("Lyrics -> Timer gap must be 8dp", 8f, (timerBounds.left - lyricsBounds.right).value, 1f)
+        assertEquals("Timer -> Match Mood gap must be 8dp", 8f, (moodBounds.left - timerBounds.right).value, 1f)
         assertTrue(
             "Bottom shortcut pills must have >= 24dp open clearance above bottom edge, was ${containerBounds.bottom - lyricsBounds.bottom}",
             containerBounds.bottom - lyricsBounds.bottom >= 23.dp
@@ -1170,6 +1172,85 @@ class MusicIntelligenceAndPerfTest {
         assertTrue(collapsed)
         assertTrue(moodClicked)
         assertTrue(lyricsClicked)
+    }
+
+    @Test
+    fun `NowPlaying UtilityPillStrip uses equal widths centered under PlayPause at 412dp and tabular numerals for countdown`() {
+        val track = sampleLibraryTracks.first()
+        val progressFlow = MutableStateFlow(PlaybackProgress(positionMs = 30_000L, durationMs = track.durationMs))
+        val sleepTimerFlow = MutableStateFlow(
+            SleepTimerState(
+                option = com.example.data.SleepTimerOption.FIFTEEN_MIN,
+                remainingMs = 895_000L
+            )
+        )
+
+        composeRule.setContent {
+            CadenceTheme(palette = ExpressivePalette.MATCHA, appearanceMode = AppearanceMode.LIGHT) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 840.dp)) {
+                    NowPlayingScreen(
+                        uiState = NowPlayingUiState(
+                            currentTrack = track,
+                            isPlaying = true,
+                            isInitialLibraryLoaded = true,
+                            queueTracks = listOf(track).toStableList(),
+                            currentQueueIndex = 0
+                        ),
+                        themePrefs = ThemePreferences(
+                            palette = ExpressivePalette.MATCHA,
+                            appearanceMode = AppearanceMode.LIGHT,
+                            artworkShape = ExpressiveArtworkShape.SCALLOP
+                        ),
+                        progressFlow = progressFlow,
+                        sleepTimerFlow = sleepTimerFlow,
+                        playlists = StableList(),
+                        onTogglePlayPause = {},
+                        onNext = {},
+                        onPrevious = {},
+                        onSeek = {},
+                        onToggleShuffle = {},
+                        onCycleRepeat = {},
+                        onToggleFavorite = {},
+                        onMatchMood = {},
+                        onCollapse = {},
+                        onRequestLyrics = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+
+        val lyricsBounds = composeRule.onNodeWithTag("lyrics_pill").getUnclippedBoundsInRoot()
+        val timerBounds = composeRule.onNodeWithTag("timer_pill").getUnclippedBoundsInRoot()
+        val moodBounds = composeRule.onNodeWithTag("match_mood_pill").getUnclippedBoundsInRoot()
+        val playBounds = composeRule.onNodeWithTag("play_pause_button").getUnclippedBoundsInRoot()
+
+        val lyricsW = (lyricsBounds.right - lyricsBounds.left).value
+        val timerW = (timerBounds.right - timerBounds.left).value
+        val moodW = (moodBounds.right - moodBounds.left).value
+
+        assertEquals("Lyrics and Timer pills must have equal width", lyricsW, timerW, 1.5f)
+        assertEquals("Timer and Match Mood pills must have equal width", timerW, moodW, 1.5f)
+        assertEquals("Lyrics -> Timer gap must be 8dp", 8f, (timerBounds.left - lyricsBounds.right).value, 1f)
+        assertEquals("Timer -> Match Mood gap must be 8dp", 8f, (moodBounds.left - timerBounds.right).value, 1f)
+        assertEquals("Lyrics pill touch height must be >= 48dp", 48f, (lyricsBounds.bottom - lyricsBounds.top).value, 1f)
+
+        val timerCenterX = (timerBounds.left.value + timerBounds.right.value) / 2f
+        val playCenterX = (playBounds.left.value + playBounds.right.value) / 2f
+        assertEquals("Middle Timer pill must be centered under Play/Pause", playCenterX, timerCenterX, 1.5f)
+
+        // Verify countdown text uses tabular numerals ("tnum") to prevent width jitter
+        val layoutResults = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val timerTextNode = composeRule.onNodeWithText("14:55", useUnmergedTree = true)
+        timerTextNode.assertIsDisplayed()
+        timerTextNode.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layoutResults)
+        assertTrue("Timer countdown should expose a TextLayoutResult", layoutResults.isNotEmpty())
+        assertEquals(
+            "Timer countdown must use tabular numerals",
+            "tnum",
+            layoutResults.first().layoutInput.style.fontFeatureSettings
+        )
     }
 
     @Test
@@ -1322,7 +1403,7 @@ class MusicIntelligenceAndPerfTest {
 
         // Tap audio quality badge -> expands real extracted metadata specs
         composeRule.onNodeWithTag("now_playing_hifi_badge")
-            .assertTextContains("HI-RES • 24-BIT")
+            .assertTextContains("HI-RES")
             .performClick()
         composeRule.waitForIdle()
 
@@ -1622,10 +1703,10 @@ class MusicIntelligenceAndPerfTest {
         assertEquals("Good morning!", formatHomeGreeting(hourOfDay = 8))
         assertEquals("Good afternoon!", formatHomeGreeting(hourOfDay = 14))
         assertEquals("Good evening!", formatHomeGreeting(hourOfDay = 19))
-        assertEquals("Good night!", formatHomeGreeting(hourOfDay = 23))
+        assertEquals("Winding down?", formatHomeGreeting(hourOfDay = 23))
         assertEquals("Good morning!", formatHomeGreeting(hourOfDay = 9))
         assertEquals("Good afternoon!", formatHomeGreeting(hourOfDay = 13))
-        assertEquals("Good night!", formatHomeGreeting(hourOfDay = 21))
+        assertEquals("Winding down?", formatHomeGreeting(hourOfDay = 21))
 
         val currentTrack = sampleLibraryTracks.first()
         val progressFlow = MutableStateFlow(PlaybackProgress(positionMs = 60_000L, durationMs = 212_000L))

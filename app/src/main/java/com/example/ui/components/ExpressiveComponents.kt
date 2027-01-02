@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -51,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -76,7 +80,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale as drawScopeScale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -101,13 +108,17 @@ import coil.size.Precision
 import coil.size.Size as CoilSize
 import com.example.R
 import com.example.data.AudioQualitySpec
+import com.example.data.AudioQualityTier
 import com.example.data.Track
+import com.example.data.formatSampleRateKHz
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.CadenceTypeTokens
 import com.example.ui.theme.ExpressiveArtworkShape
+import com.example.ui.theme.FourPointStarShape
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.ensureReadableContrast
 import com.example.ui.theme.opaqueOver
 import java.io.File
 import java.util.Locale
@@ -994,14 +1005,332 @@ fun Modifier.ambientAuraBackdrop(
 }
 
 private val HiFiBadgeShape: Shape = CadenceShapes.micro
+private val HiResStarShape: Shape = FourPointStarShape(indentationFraction = 0.20f)
+internal const val HI_RES_SHIMMER_DURATION_MS = 850
+
+enum class AudioQualityBadgeKind {
+    HI_RES,
+    LOSSLESS,
+    LOSSY_320,
+    NONE
+}
+
+enum class AudioQualityBadgeStyle {
+    COMPACT_LIST,
+    HERO
+}
+
+fun resolveAudioQualityBadgeKind(track: Track): AudioQualityBadgeKind = when {
+    track.isHiRes -> AudioQualityBadgeKind.HI_RES
+    track.isLosslessFormat -> AudioQualityBadgeKind.LOSSLESS
+    track.bitrateKbps >= 320 -> AudioQualityBadgeKind.LOSSY_320
+    else -> AudioQualityBadgeKind.NONE
+}
+
+internal fun resolveHiResSpecDetail(track: Track): String {
+    val rate = formatSampleRateKHz(track.sampleRateHz)
+    return when {
+        track.bitDepth >= 24 && rate.isNotEmpty() -> "${track.bitDepth}-bit / $rate"
+        track.bitDepth >= 24 -> "${track.bitDepth}-bit"
+        rate.isNotEmpty() -> rate
+        else -> ""
+    }
+}
+
+/**
+ * Unified static, opaque audio quality badge shared across Home, Library, and Discover.
+ * - HI-RES: tertiary gradient + [FourPointStarShape] + bit depth/sample rate where room ([AudioQualityBadgeStyle.HERO]).
+ * - LOSSLESS: primary outline + 3-bar mini waveform icon.
+ * - LOSSY_320: quiet muted "320" pill, never labeled lossless.
+ */
+internal data class AudioBadgeGlowSpec(
+    val peakAlpha: Float,
+    val spreadHorizontalDp: Float,
+    val spreadVerticalDp: Float
+)
+
+internal fun resolveAudioBadgeGlowSpec(
+    isHiRes: Boolean,
+    isLossless: Boolean,
+    isNowPlaying: Boolean,
+    isHero: Boolean,
+    isDark: Boolean,
+    performanceMode: Boolean
+): AudioBadgeGlowSpec {
+    if (performanceMode || (!isHiRes && !isLossless)) {
+        return AudioBadgeGlowSpec(peakAlpha = 0f, spreadHorizontalDp = 0f, spreadVerticalDp = 0f)
+    }
+    return when {
+        isNowPlaying && isHiRes -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.50f else 0.44f,
+            spreadHorizontalDp = 16f,
+            spreadVerticalDp = 12f
+        )
+        isNowPlaying && isLossless -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.40f else 0.36f,
+            spreadHorizontalDp = 14f,
+            spreadVerticalDp = 10f
+        )
+        isHero && isHiRes -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.26f else 0.22f,
+            spreadHorizontalDp = 11f,
+            spreadVerticalDp = 8f
+        )
+        isHero && isLossless -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.21f else 0.18f,
+            spreadHorizontalDp = 10f,
+            spreadVerticalDp = 7f
+        )
+        isHiRes -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.20f else 0.18f,
+            spreadHorizontalDp = 9f,
+            spreadVerticalDp = 6f
+        )
+        else -> AudioBadgeGlowSpec(
+            peakAlpha = if (isDark) 0.15f else 0.14f,
+            spreadHorizontalDp = 8f,
+            spreadVerticalDp = 6f
+        )
+    }
+}
+
+private fun Modifier.audioBadgeRadialGlow(
+    glowColor: Color,
+    spec: AudioBadgeGlowSpec,
+    alphaMultiplier: () -> Float = { 1f }
+): Modifier = if (spec.peakAlpha <= 0f) {
+    this
+} else {
+    drawBehind {
+        val alpha = (spec.peakAlpha * alphaMultiplier()).coerceIn(0f, 1f)
+        if (alpha <= 0.001f) return@drawBehind
+        val radiusX = (size.width / 2f) + spec.spreadHorizontalDp.dp.toPx()
+        val radiusY = (size.height / 2f) + spec.spreadVerticalDp.dp.toPx()
+        if (radiusX > 0f && radiusY > 0f) {
+            withTransform({
+                scale(scaleX = radiusX / radiusY, scaleY = 1f, pivot = center)
+            }) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0.0f to glowColor.copy(alpha = alpha),
+                        0.45f to glowColor.copy(alpha = alpha * 0.52f),
+                        0.78f to glowColor.copy(alpha = alpha * 0.16f),
+                        1.0f to Color.Transparent,
+                        center = center,
+                        radius = radiusY
+                    ),
+                    radius = radiusY,
+                    center = center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UnifiedAudioQualityBadge(
+    track: Track,
+    style: AudioQualityBadgeStyle = AudioQualityBadgeStyle.COMPACT_LIST,
+    backgroundBehind: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier: Modifier = Modifier
+) {
+    val kind = remember(
+        track.bitDepth,
+        track.sampleRateHz,
+        track.codec,
+        track.mimeType,
+        track.localUriString,
+        track.bitrateKbps
+    ) {
+        resolveAudioQualityBadgeKind(track)
+    }
+    if (kind == AudioQualityBadgeKind.NONE) return
+
+    val performanceMode = LocalPerformanceMode.current
+    val scheme = MaterialTheme.colorScheme
+    val isDark = backgroundBehind.luminance() < 0.5f
+    val isHero = style == AudioQualityBadgeStyle.HERO
+    val shape = if (isHero) CircleShape else HiFiBadgeShape
+    val horizontalPad = if (isHero) 8.dp else 5.dp
+    val verticalPad = if (isHero) 3.dp else 1.dp
+    val iconSize = if (isHero) 12.dp else 9.dp
+    val fontSize = if (isHero) 10.sp else 9.sp
+
+    val hiResLabel = stringResource(R.string.badge_hires_short)
+    val losslessLabel = stringResource(R.string.badge_lossless_short)
+    val lossy320Label = stringResource(R.string.badge_320_short)
+    val hiResDetail = remember(track.bitDepth, track.sampleRateHz, isHero) {
+        if (isHero) resolveHiResSpecDetail(track) else ""
+    }
+
+    val displayText = when (kind) {
+        AudioQualityBadgeKind.HI_RES -> hiResLabel
+        AudioQualityBadgeKind.LOSSLESS -> losslessLabel
+        AudioQualityBadgeKind.LOSSY_320 -> lossy320Label
+        AudioQualityBadgeKind.NONE -> ""
+    }
+    val accessibilityDesc = when (kind) {
+        AudioQualityBadgeKind.HI_RES -> stringResource(R.string.badge_hires_cd, hiResDetail.ifEmpty { hiResLabel })
+        AudioQualityBadgeKind.LOSSLESS -> stringResource(R.string.badge_lossless_cd, track.resolvedCodec.ifEmpty { losslessLabel })
+        AudioQualityBadgeKind.LOSSY_320 -> stringResource(R.string.badge_320_cd)
+        AudioQualityBadgeKind.NONE -> ""
+    }
+
+    when (kind) {
+        AudioQualityBadgeKind.HI_RES -> {
+            val startColor = remember(scheme.tertiaryContainer, backgroundBehind) {
+                scheme.tertiaryContainer.opaqueOver(backgroundBehind, 1f)
+            }
+            val endColor = remember(scheme.tertiaryContainer, scheme.tertiary, backgroundBehind) {
+                lerp(scheme.tertiaryContainer, scheme.tertiary, 0.24f).opaqueOver(backgroundBehind, 1f)
+            }
+            val brush = remember(startColor, endColor) {
+                Brush.horizontalGradient(listOf(startColor, endColor))
+            }
+            val contentColor = remember(scheme.onTertiaryContainer, startColor, endColor) {
+                val midBg = lerp(startColor, endColor, 0.5f)
+                ensureReadableContrast(scheme.onTertiaryContainer, midBg, minRatio = 4.5f)
+            }
+            val hiResGlowSpec = remember(isHero, isDark, performanceMode) {
+                resolveAudioBadgeGlowSpec(
+                    isHiRes = true,
+                    isLossless = false,
+                    isNowPlaying = false,
+                    isHero = isHero,
+                    isDark = isDark,
+                    performanceMode = performanceMode
+                )
+            }
+            val heroHeightModifier = if (isHero) Modifier.heightIn(min = 22.dp) else Modifier
+            Row(
+                modifier = modifier
+                    .then(heroHeightModifier)
+                    .semantics(mergeDescendants = true) { contentDescription = accessibilityDesc }
+                    .audioBadgeRadialGlow(glowColor = scheme.tertiary, spec = hiResGlowSpec)
+                    .background(brush = brush, shape = shape)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isHero) 4.dp else 3.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(iconSize)
+                        .background(color = contentColor, shape = HiResStarShape)
+                        .testTag("audio_quality_star_icon")
+                )
+                Text(
+                    text = displayText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = fontSize,
+                        lineHeight = if (isHero) 12.sp else 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        AudioQualityBadgeKind.LOSSLESS -> {
+            val startColor = remember(scheme.primaryContainer, backgroundBehind) {
+                scheme.primaryContainer.opaqueOver(backgroundBehind, 1f)
+            }
+            val endColor = remember(scheme.primaryContainer, scheme.primary, backgroundBehind) {
+                lerp(scheme.primaryContainer, scheme.primary, 0.24f).opaqueOver(backgroundBehind, 1f)
+            }
+            val brush = remember(startColor, endColor) {
+                Brush.horizontalGradient(listOf(startColor, endColor))
+            }
+            val contentColor = remember(scheme.onPrimaryContainer, startColor, endColor) {
+                val midBg = lerp(startColor, endColor, 0.5f)
+                ensureReadableContrast(scheme.onPrimaryContainer, midBg, minRatio = 4.5f)
+            }
+            val losslessGlowSpec = remember(isHero, isDark, performanceMode) {
+                resolveAudioBadgeGlowSpec(
+                    isHiRes = false,
+                    isLossless = true,
+                    isNowPlaying = false,
+                    isHero = isHero,
+                    isDark = isDark,
+                    performanceMode = performanceMode
+                )
+            }
+            val heroHeightModifier = if (isHero) Modifier.heightIn(min = 22.dp) else Modifier
+            Row(
+                modifier = modifier
+                    .then(heroHeightModifier)
+                    .semantics(mergeDescendants = true) { contentDescription = accessibilityDesc }
+                    .audioBadgeRadialGlow(glowColor = scheme.primary, spec = losslessGlowSpec)
+                    .background(brush = brush, shape = shape)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isHero) 4.dp else 3.dp)
+            ) {
+                AudioWaveformMiniIcon(
+                    tint = contentColor,
+                    modifier = Modifier
+                        .size(iconSize)
+                        .testTag("audio_quality_waveform_icon")
+                )
+                Text(
+                    text = displayText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = fontSize,
+                        lineHeight = if (isHero) 12.sp else 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        AudioQualityBadgeKind.LOSSY_320 -> {
+            val fillColor = remember(scheme.surfaceContainerHigh, backgroundBehind) {
+                scheme.surfaceContainerHigh.opaqueOver(backgroundBehind, 1f)
+            }
+            val textColor = remember(scheme.onSurfaceVariant, fillColor) {
+                ensureReadableContrast(scheme.onSurfaceVariant, fillColor, minRatio = 4.5f)
+            }
+            val heroHeightModifier = if (isHero) Modifier.heightIn(min = 22.dp) else Modifier
+            Box(
+                modifier = modifier
+                    .then(heroHeightModifier)
+                    .semantics(mergeDescendants = true) { contentDescription = accessibilityDesc }
+                    .background(color = fillColor, shape = shape)
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = displayText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = MonoFontFamily,
+                        fontSize = fontSize,
+                        lineHeight = if (isHero) 12.sp else 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.2.sp
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        AudioQualityBadgeKind.NONE -> Unit
+    }
+}
 
 /**
  * Lightweight, opaque Material 3 Expressive Hi-Fi audio quality badge.
- * Low-end GPU safe:
- * - Zero animations, shadows, elevation layers, or Subcompose layouts
- * - Pre-blends [MaterialTheme.colorScheme.tertiaryContainer] with [Color.opaqueOver] so there
- *   is zero translucent alpha-blending overhead during LazyColumn flings
- * - Automatically adapts to Light/Dark mode and every custom Expressive palette
+ * Low-end GPU safe: zero animations, shadows, or translucent alpha-blending during flings.
  */
 @Composable
 fun HiFiQualityBadge(
@@ -1041,7 +1370,7 @@ fun HiFiQualityBadge(
 private val AudioSpecPanelShape: Shape = CadenceShapes.small
 
 /**
- * Crisp 3-bar vertical rounded audio waveform icon drawn cleanly inside 14dp × 14dp.
+ * Crisp 3-bar vertical rounded audio waveform icon drawn cleanly inside 9–14dp square bounds.
  */
 @Composable
 private fun AudioWaveformMiniIcon(
@@ -1067,12 +1396,11 @@ private fun AudioWaveformMiniIcon(
 }
 
 /**
- * Tactile, theme-aware 32dp expandable Audio Quality pill for Now Playing.
- * - Collapsed: 32dp CircleShape glass pill (`surfaceContainerHigh @ 70%`, 1dp hairline border
- *   `onSurface @ 8%`), leading 14dp 3-bar vertical audio waveform icon (`primary` tint),
- *   `JetBrains Mono` labelSmall text, and a trailing 14dp chevron rotating 180° in the GPU draw phase.
- * - Expanded: Smooth spring-animated inline metadata breakdown populated strictly from real
- *   extracted Track properties (Format, Bit Depth when lossless/hi-res, Sample Rate, Bitrate).
+ * Tactile, unified expandable Audio Quality pill for Now Playing:
+ * - HI-RES: tertiary horizontal gradient + [FourPointStarShape] + bit depth/sample rate +
+ *   one short non-looping shimmer pass (850ms, strictly disabled in Performance Mode).
+ * - LOSSLESS: primary outline + 3-bar mini waveform icon.
+ * - LOSSY 320 / STANDARD: quiet muted pill, never labeled lossless.
  */
 @Composable
 fun ExpandableAudioQualityBadge(
@@ -1084,11 +1412,93 @@ fun ExpandableAudioQualityBadge(
 ) {
     val performanceMode = LocalPerformanceMode.current
     val scheme = MaterialTheme.colorScheme
+    val isDark = backgroundBehind.luminance() < 0.5f
 
-    val pillContainer = scheme.surfaceContainerHigh.copy(alpha = 0.7f)
-    val pillBorder = scheme.onSurface.copy(alpha = 0.08f)
-    val pillContent = scheme.onSurface
-    val panelContainer = scheme.surfaceContainerHigh.opaqueOver(backgroundBehind, 0.88f)
+    val isHiRes = spec.tier == AudioQualityTier.HI_RES
+    val isLossless = spec.tier == AudioQualityTier.LOSSLESS
+    val hasGlowAndShimmer = (isHiRes || isLossless) && !performanceMode
+
+    val glowSpec = remember(isHiRes, isLossless, isDark, performanceMode) {
+        resolveAudioBadgeGlowSpec(
+            isHiRes = isHiRes,
+            isLossless = isLossless,
+            isNowPlaying = true,
+            isHero = false,
+            isDark = isDark,
+            performanceMode = performanceMode
+        )
+    }
+    val glowColor = if (isHiRes) scheme.tertiary else scheme.primary
+
+    // One-shot glow fade-in + one short non-looping shimmer pass on Now Playing (disabled in Performance Mode)
+    val glowAlpha = remember { Animatable(0f) }
+    val shimmerProgress = remember { Animatable(0f) }
+    LaunchedEffect(spec.tier, spec.headline, performanceMode) {
+        if (hasGlowAndShimmer) {
+            glowAlpha.snapTo(0f)
+            glowAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+            )
+        } else {
+            glowAlpha.snapTo(0f)
+        }
+    }
+    LaunchedEffect(spec.tier, spec.headline, performanceMode) {
+        if (hasGlowAndShimmer) {
+            shimmerProgress.snapTo(0f)
+            shimmerProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = HI_RES_SHIMMER_DURATION_MS,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        } else {
+            shimmerProgress.snapTo(0f)
+        }
+    }
+
+    val hiResStart = remember(scheme.tertiaryContainer, backgroundBehind) {
+        scheme.tertiaryContainer.opaqueOver(backgroundBehind, 0.96f)
+    }
+    val hiResEnd = remember(scheme.tertiaryContainer, scheme.tertiary, backgroundBehind) {
+        lerp(scheme.tertiaryContainer, scheme.tertiary, 0.24f).opaqueOver(backgroundBehind, 0.96f)
+    }
+    val hiResBrush = remember(hiResStart, hiResEnd) {
+        Brush.horizontalGradient(listOf(hiResStart, hiResEnd))
+    }
+    val hiResContent = remember(scheme.onTertiaryContainer, hiResStart, hiResEnd) {
+        ensureReadableContrast(scheme.onTertiaryContainer, lerp(hiResStart, hiResEnd, 0.5f), minRatio = 4.5f)
+    }
+
+    val losslessStart = remember(scheme.primaryContainer, backgroundBehind) {
+        scheme.primaryContainer.opaqueOver(backgroundBehind, 0.96f)
+    }
+    val losslessEnd = remember(scheme.primaryContainer, scheme.primary, backgroundBehind) {
+        lerp(scheme.primaryContainer, scheme.primary, 0.24f).opaqueOver(backgroundBehind, 0.96f)
+    }
+    val losslessBrush = remember(losslessStart, losslessEnd) {
+        Brush.horizontalGradient(listOf(losslessStart, losslessEnd))
+    }
+    val losslessContent = remember(scheme.onPrimaryContainer, losslessStart, losslessEnd) {
+        ensureReadableContrast(scheme.onPrimaryContainer, lerp(losslessStart, losslessEnd, 0.5f), minRatio = 4.5f)
+    }
+    val quietFill = remember(scheme.surfaceContainerHigh, backgroundBehind) {
+        scheme.surfaceContainerHigh.opaqueOver(backgroundBehind, 0.92f)
+    }
+    val quietBorder = scheme.onSurface.copy(alpha = 0.08f)
+    val pillContent = when {
+        isHiRes -> hiResContent
+        isLossless -> losslessContent
+        else -> scheme.onSurfaceVariant
+    }
+    val chevronTint = when {
+        isHiRes -> hiResContent.copy(alpha = 0.85f)
+        isLossless -> losslessContent.copy(alpha = 0.85f)
+        else -> scheme.onSurfaceVariant
+    }
+    val panelContainer = scheme.surfaceContainerHigh.opaqueOver(backgroundBehind, 0.94f)
 
     val chevronRotation = if (performanceMode) {
         if (expanded) 180f else 0f
@@ -1119,16 +1529,48 @@ fun ExpandableAudioQualityBadge(
         if (expanded) R.string.badge_audio_specs_collapse else R.string.badge_audio_specs_expand
     )
 
+    val shimmerOverlayModifier = if (hasGlowAndShimmer) {
+        Modifier.drawWithContent {
+            drawContent()
+            val p = shimmerProgress.value
+            if (p > 0f && p < 1f) {
+                val bandW = (size.width * 0.34f).coerceAtLeast(18f)
+                val startX = -bandW + (size.width + bandW * 2f) * p
+                val shimmerColor = if (isHiRes) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.24f)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, shimmerColor, Color.Transparent),
+                        startX = startX,
+                        endX = startX + bandW
+                    )
+                )
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    val pillVisualModifier = when {
+        isHiRes -> Modifier
+            .clip(CircleShape)
+            .background(brush = hiResBrush, shape = CircleShape)
+            .then(shimmerOverlayModifier)
+        isLossless -> Modifier
+            .clip(CircleShape)
+            .background(brush = losslessBrush, shape = CircleShape)
+            .then(shimmerOverlayModifier)
+        else -> Modifier
+            .background(color = quietFill, shape = CircleShape)
+            .border(BorderStroke(1.dp, quietBorder), CircleShape)
+    }
+
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(containerAnimModifier),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start
     ) {
         Box(
             modifier = Modifier
                 .heightIn(min = 48.dp)
-                .clip(CircleShape)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = toggleLabel,
@@ -1140,18 +1582,31 @@ fun ExpandableAudioQualityBadge(
             Row(
                 modifier = Modifier
                     .heightIn(min = 32.dp)
-                    .background(color = pillContainer, shape = CircleShape)
-                    .border(BorderStroke(1.dp, pillBorder), CircleShape)
+                    .audioBadgeRadialGlow(
+                        glowColor = glowColor,
+                        spec = glowSpec,
+                        alphaMultiplier = { glowAlpha.value }
+                    )
+                    .then(pillVisualModifier)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AudioWaveformMiniIcon(
-                    tint = scheme.primary,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .testTag("audio_badge_waveform_icon")
-                )
+                if (isHiRes) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .background(color = pillContent, shape = HiResStarShape)
+                            .testTag("audio_badge_star_icon")
+                    )
+                } else if (isLossless) {
+                    AudioWaveformMiniIcon(
+                        tint = pillContent,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .testTag("audio_badge_waveform_icon")
+                    )
+                }
                 Text(
                     text = spec.headline,
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1167,7 +1622,7 @@ fun ExpandableAudioQualityBadge(
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
+                    tint = chevronTint,
                     modifier = Modifier
                         .size(14.dp)
                         .graphicsLayer { rotationZ = chevronRotation }
@@ -1176,19 +1631,20 @@ fun ExpandableAudioQualityBadge(
             }
         }
 
-        if (expanded && spec.detailItems.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(AudioSpecPanelShape)
-                    .background(panelContainer, AudioSpecPanelShape)
-                    .border(BorderStroke(1.dp, pillBorder), AudioSpecPanelShape)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                    .testTag("now_playing_audio_specs_panel"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        Box(modifier = Modifier.fillMaxWidth().then(containerAnimModifier)) {
+            if (expanded && spec.detailItems.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(AudioSpecPanelShape)
+                        .background(panelContainer, AudioSpecPanelShape)
+                        .border(BorderStroke(1.dp, quietBorder), AudioSpecPanelShape)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .testTag("now_playing_audio_specs_panel"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 spec.detailItems.forEachIndexed { index, item ->
                     if (index > 0) {
                         Box(
@@ -1232,4 +1688,5 @@ fun ExpandableAudioQualityBadge(
             }
         }
     }
+}
 }

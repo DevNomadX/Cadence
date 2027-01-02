@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,8 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -28,12 +27,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.opaqueOver
 import kotlinx.coroutines.Dispatchers
@@ -48,14 +47,36 @@ import kotlin.math.max
 val LocalBlurEffectsEnabled = staticCompositionLocalOf { false }
 
 /**
- * Provides the currently playing track's artwork URI so chrome layers can tint their
- * frosted backdrop wash subtly when Blur Effects are active.
+ * Provides the currently playing track's artwork URI so chrome layers can share cached
+ * blurred artwork backdrops when Blur Effects are active.
  */
 val LocalCurrentArtworkUri = staticCompositionLocalOf<String?> { null }
 
 /**
+ * Unified glass chrome surface tokens shared across Now Playing pills, the mini-player pill,
+ * the floating navigation dock, and modal bottom sheets.
+ *
+ * Uses `surfaceContainerHigh` tinted with 8% `primary` (no `primaryContainer` wash),
+ * fixed translucent alpha when Blur is ON, solid opaque (`1.0f`) when Blur is OFF or
+ * Performance Mode is ON, and a consistent subtle `onSurface` border.
+ */
+object CadenceGlassTokens {
+    const val PRIMARY_TINT_MIX = 0.08f
+    const val SURFACE_ALPHA_BLUR = 0.88f
+    const val SURFACE_ALPHA_SOLID = 1.0f
+    const val BORDER_ALPHA = 0.12f
+    const val SHEET_ALPHA_FALLBACK = 0.96f
+    const val SHEET_ALPHA_BLUR = 0.94f
+    const val SHEET_ALPHA_SOLID = 1.0f
+}
+
+/**
  * Effective blur rendering strategy after checking user preference, Performance Mode,
  * and Android API level (`Build.VERSION_CODES.S` / Android 12+).
+ *
+ * Both [TINT_FALLBACK] and [RENDER_EFFECT_BLUR] now render pre-blurred cached artwork from
+ * [ArtworkBlurCache] without live GPU `Modifier.blur(...)` shaders, ensuring identical smooth
+ * performance on all supported Android versions (API 24+).
  */
 enum class BlurRenderMode {
     NONE,
@@ -74,104 +95,62 @@ fun resolveBlurRenderMode(
 }
 
 /**
- * Resolves the foreground surface tint color for mini-player pills, floating nav dock,
- * and modal bottom sheets across all three [BlurRenderMode] states.
+ * Computes the unified opaque glass base color: `surfaceContainerHigh` mixed with 8% `primary`.
+ */
+fun resolveUnifiedGlassBase(
+    surfaceContainerHigh: Color,
+    primary: Color
+): Color = lerp(surfaceContainerHigh, primary, CadenceGlassTokens.PRIMARY_TINT_MIX)
+
+/**
+ * Resolves the unified glass surface color for Now Playing pills, floating navigation dock,
+ * and mini-player pill across all [BlurRenderMode] states.
+ */
+fun resolveUnifiedGlassSurfaceColor(
+    surfaceContainerHigh: Color,
+    primary: Color,
+    background: Color,
+    mode: BlurRenderMode
+): Color {
+    val base = resolveUnifiedGlassBase(surfaceContainerHigh = surfaceContainerHigh, primary = primary)
+    return when (mode) {
+        BlurRenderMode.NONE -> base.opaqueOver(background, CadenceGlassTokens.SURFACE_ALPHA_SOLID)
+        BlurRenderMode.TINT_FALLBACK,
+        BlurRenderMode.RENDER_EFFECT_BLUR -> base.copy(alpha = CadenceGlassTokens.SURFACE_ALPHA_BLUR)
+    }
+}
+
+/**
+ * Fixed subtle hairline border color shared by all unified glass chrome surfaces.
+ */
+fun resolveUnifiedGlassBorderColor(colorScheme: ColorScheme): Color =
+    colorScheme.onSurface.copy(alpha = CadenceGlassTokens.BORDER_ALPHA)
+
+/**
+ * Resolves the foreground surface tint color for chrome pills across all [BlurRenderMode] states.
+ * Returns solid opaque (`1.0f`) when Blur is OFF or in Performance Mode, and the unified
+ * glass alpha (`0.88f`) when Blur is ON.
  */
 fun resolveFrostedSurfaceColor(
     surfaceTint: Color,
     background: Color,
     mode: BlurRenderMode,
-    defaultOpaqueAlpha: Float = 0.96f
+    defaultOpaqueAlpha: Float = CadenceGlassTokens.SURFACE_ALPHA_SOLID
 ): Color = when (mode) {
     BlurRenderMode.NONE -> surfaceTint.opaqueOver(background, defaultOpaqueAlpha)
-    BlurRenderMode.TINT_FALLBACK -> surfaceTint.copy(alpha = 0.90f)
-    BlurRenderMode.RENDER_EFFECT_BLUR -> surfaceTint.copy(alpha = 0.72f)
+    BlurRenderMode.TINT_FALLBACK,
+    BlurRenderMode.RENDER_EFFECT_BLUR -> surfaceTint.copy(alpha = CadenceGlassTokens.SURFACE_ALPHA_BLUR)
 }
 
 /**
- * Full-bleed blurred artwork backdrop for Now Playing.
- * - On Android 12+ with Blur Effects ON and Performance Mode OFF: renders the track's artwork
- *   with hardware `RenderEffect` blur (`Modifier.blur`) + readability scrim.
- * - On Android 7–11 with Blur Effects ON: renders a smooth tinted gradient wash fallback.
- * - When OFF or in Performance Mode: renders nothing (zero overdraw).
- */
-@Composable
-fun NowPlayingBlurredArtworkBackdrop(
-    artworkUri: String?,
-    blurEnabled: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val performanceMode = LocalPerformanceMode.current
-    val mode = resolveBlurRenderMode(blurEnabled = blurEnabled, performanceMode = performanceMode)
-    if (mode == BlurRenderMode.NONE) return
-
-    val colorScheme = MaterialTheme.colorScheme
-    val background = colorScheme.background
-    val primaryWash = colorScheme.primaryContainer
-    val tertiaryWash = colorScheme.tertiaryContainer
-
-    val scrimBrush = remember(background) {
-        Brush.verticalGradient(
-            colors = listOf(
-                background.copy(alpha = 0.60f),
-                background.copy(alpha = 0.72f),
-                background.copy(alpha = 0.86f)
-            )
-        )
-    }
-
-    val fallbackWashBrush = remember(primaryWash, tertiaryWash, background) {
-        Brush.verticalGradient(
-            colors = listOf(
-                primaryWash.copy(alpha = 0.42f),
-                background.copy(alpha = 0.82f),
-                tertiaryWash.copy(alpha = 0.36f)
-            )
-        )
-    }
-
-    Box(modifier = modifier.fillMaxSize().graphicsLayer { clip = true }) {
-        if (mode == BlurRenderMode.RENDER_EFFECT_BLUR && !artworkUri.isNullOrBlank()) {
-            val context = LocalContext.current
-            val request = remember(context, artworkUri) {
-                buildArtworkImageRequest(
-                    context = context,
-                    artworkPath = artworkUri,
-                    decodeSizePx = 128,
-                    enableCrossfade = false
-                )
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(radius = 32.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                    .testTag("now_playing_blur_backdrop")
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(scrimBrush)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(fallbackWashBrush)
-                    .testTag("now_playing_tint_fallback_backdrop")
-            )
-        }
-    }
-}
-
-/**
- * Small bounded LRU cache holding pre-blurred `96x96` artwork bitmaps for the Lyrics modal sheet.
+ * Small bounded LRU cache holding pre-blurred `96x96` artwork bitmaps shared across
+ * **both** Now Playing and the Lyrics modal sheet.
+ *
  * Computing the blur once per track change avoids running live `Modifier.blur(...)` RenderEffects
- * on every frame while the `ModalBottomSheet` animates, drags, or scrolls on low-RAM Android 12/13 GPUs.
+ * on every frame during transitions, dragging, or scrolling—delivering smooth artwork blur on
+ * all supported Android versions (API 24+) including low-RAM devices.
  */
-internal object LyricsBackdropBlurCache {
+internal object ArtworkBlurCache {
     private const val MAX_ENTRIES = 6
     private const val BLUR_BITMAP_PX = 96
     private const val BLUR_RADIUS_PX = 10
@@ -181,6 +160,10 @@ internal object LyricsBackdropBlurCache {
 
     fun get(artworkUri: String): ImageBitmap? =
         synchronized(lock) { cache.get(artworkUri) }
+
+    internal fun putForTest(artworkUri: String, bitmap: ImageBitmap) {
+        synchronized(lock) { cache.put(artworkUri, bitmap) }
+    }
 
     fun clear() {
         synchronized(lock) { cache.evictAll() }
@@ -357,12 +340,98 @@ internal object LyricsBackdropBlurCache {
 }
 
 /**
- * Artwork-blurred backdrop dedicated to the Lyrics modal bottom sheet.
- * - On Android 12+ with Blur Effects ON and Performance Mode OFF: renders a pre-blurred cached
- *   `96x96` artwork bitmap (`LyricsBackdropBlurCache`) inside a static `graphicsLayer` with a
- *   single continuous theme-aware vertical scrim gradient—zero live `Modifier.blur(...)` redraws
- *   during sheet opening, dragging, or scrolling.
- * - On Android 7–11 or when artwork is absent: renders a seamless tinted surface gradient fallback.
+ * Full-bleed blurred artwork backdrop for Now Playing backed by the shared [ArtworkBlurCache].
+ * - On **all** supported Android versions (API 24+) when Blur Effects are ON and Performance Mode
+ *   is OFF: renders the cached pre-blurred `96x96` artwork bitmap with a smooth readability scrim
+ *   (zero live `Modifier.blur(...)` redraw cost).
+ * - When artwork is absent or still loading: renders a clean neutral surface gradient fallback.
+ * - When Blur is OFF or in Performance Mode: renders nothing (zero overdraw).
+ */
+@Composable
+fun NowPlayingBlurredArtworkBackdrop(
+    artworkUri: String?,
+    blurEnabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val performanceMode = LocalPerformanceMode.current
+    val mode = resolveBlurRenderMode(blurEnabled = blurEnabled, performanceMode = performanceMode)
+    if (mode == BlurRenderMode.NONE) return
+
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val background = colorScheme.background
+    val glassBase = remember(colorScheme.surfaceContainerHigh, colorScheme.primary) {
+        resolveUnifiedGlassBase(colorScheme.surfaceContainerHigh, colorScheme.primary)
+    }
+
+    val shouldUseArtwork = !artworkUri.isNullOrBlank()
+    var blurredBitmap by remember(artworkUri, shouldUseArtwork) {
+        mutableStateOf(
+            if (shouldUseArtwork) ArtworkBlurCache.get(artworkUri) else null
+        )
+    }
+
+    if (shouldUseArtwork && blurredBitmap == null) {
+        LaunchedEffect(context, artworkUri) {
+            blurredBitmap = ArtworkBlurCache.loadOrGet(context, artworkUri)
+        }
+    }
+
+    val scrimBrush = remember(background) {
+        Brush.verticalGradient(
+            colors = listOf(
+                background.copy(alpha = 0.58f),
+                background.copy(alpha = 0.70f),
+                background.copy(alpha = 0.86f)
+            )
+        )
+    }
+
+    val fallbackWashBrush = remember(glassBase, background) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glassBase.copy(alpha = 0.56f),
+                background.copy(alpha = 0.86f),
+                background.copy(alpha = 0.96f)
+            )
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize().graphicsLayer { clip = true }) {
+        val cachedImage = blurredBitmap
+        if (shouldUseArtwork && cachedImage != null) {
+            Image(
+                bitmap = cachedImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.96f }
+                    .testTag("now_playing_blur_backdrop")
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimBrush)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(fallbackWashBrush)
+                    .testTag("now_playing_tint_fallback_backdrop")
+            )
+        }
+    }
+}
+
+/**
+ * Artwork-blurred backdrop dedicated to the Lyrics modal bottom sheet, sharing [ArtworkBlurCache]
+ * with [NowPlayingBlurredArtworkBackdrop] so opening Lyrics reuses the already-blurred bitmap.
+ * - On **all** supported Android versions (API 24+) with Blur Effects ON and Performance Mode OFF:
+ *   renders the cached `96x96` artwork bitmap inside a static `graphicsLayer` with a single
+ *   continuous vertical scrim gradient—zero live `Modifier.blur(...)` redraws.
+ * - When artwork is absent or still loading: renders a seamless tinted surface gradient fallback.
  * - When Blur Effects are OFF or Performance Mode is ON: renders nothing (zero overdraw).
  */
 @Composable
@@ -379,19 +448,20 @@ fun LyricsBlurredArtworkBackdrop(
     val colorScheme = MaterialTheme.colorScheme
     val sheetBase = colorScheme.surfaceContainerLow
     val background = colorScheme.background
-    val primaryWash = colorScheme.primaryContainer
-    val tertiaryWash = colorScheme.tertiaryContainer
+    val glassBase = remember(colorScheme.surfaceContainerHigh, colorScheme.primary) {
+        resolveUnifiedGlassBase(colorScheme.surfaceContainerHigh, colorScheme.primary)
+    }
 
-    val shouldUseArtwork = mode == BlurRenderMode.RENDER_EFFECT_BLUR && !artworkUri.isNullOrBlank()
+    val shouldUseArtwork = !artworkUri.isNullOrBlank()
     var blurredBitmap by remember(artworkUri, shouldUseArtwork) {
         mutableStateOf(
-            if (shouldUseArtwork) LyricsBackdropBlurCache.get(artworkUri) else null
+            if (shouldUseArtwork) ArtworkBlurCache.get(artworkUri) else null
         )
     }
 
     if (shouldUseArtwork && blurredBitmap == null) {
         LaunchedEffect(context, artworkUri) {
-            blurredBitmap = LyricsBackdropBlurCache.loadOrGet(context, artworkUri)
+            blurredBitmap = ArtworkBlurCache.loadOrGet(context, artworkUri)
         }
     }
 
@@ -399,22 +469,18 @@ fun LyricsBlurredArtworkBackdrop(
     // all the way to the sheet bottom—eliminates any dark band above the lyrics header.
     val scrimBrush = remember(sheetBase, background) {
         Brush.verticalGradient(
-            colors = listOf(
-                sheetBase.copy(alpha = 0.44f),
-                sheetBase.copy(alpha = 0.66f),
-                sheetBase.copy(alpha = 0.84f),
-                background.copy(alpha = 0.92f)
-            )
+            0.0f to sheetBase.copy(alpha = 0.42f),
+            0.26f to sheetBase.copy(alpha = 0.64f),
+            0.58f to sheetBase.copy(alpha = 0.84f),
+            1.0f to background.copy(alpha = 0.94f)
         )
     }
 
-    val fallbackWashBrush = remember(primaryWash, tertiaryWash, sheetBase, background) {
+    val fallbackWashBrush = remember(glassBase, sheetBase, background) {
         Brush.verticalGradient(
-            colors = listOf(
-                primaryWash.copy(alpha = 0.34f),
-                sheetBase.copy(alpha = 0.86f),
-                background.copy(alpha = 0.94f)
-            )
+            0.0f to glassBase.copy(alpha = 0.94f),
+            0.45f to sheetBase.copy(alpha = 0.95f),
+            1.0f to background.copy(alpha = 0.97f)
         )
     }
 
@@ -422,7 +488,6 @@ fun LyricsBlurredArtworkBackdrop(
     Box(
         modifier = modifier
             .background(sheetBase)
-            .graphicsLayer { clip = true }
     ) {
         val cachedImage = blurredBitmap
         if (shouldUseArtwork && cachedImage != null) {
@@ -452,13 +517,8 @@ fun LyricsBlurredArtworkBackdrop(
 }
 
 /**
- * Lightweight frosted backing layer placed *behind* crisp unblurred foreground content
- * on the mini-player pill, floating navigation dock, and modal bottom sheets.
- * Never blurs text, icons, or interactive controls.
- *
- * Note: [blurRadius] is retained for fallback API compatibility; actual hardware `RenderEffect`
- * artwork blur lives in [NowPlayingBlurredArtworkBackdrop] and [LyricsBlurredArtworkBackdrop]
- * to avoid heavy live backdrop-blur libraries on lower-end GPUs.
+ * Lightweight unified glass backing layer (`surfaceContainerHigh` + 8% `primary`, fixed alpha,
+ * no `primaryContainer` wash) placed strictly *behind* crisp unblurred foreground content.
  */
 @Composable
 fun FrostedBlurBackingLayer(
@@ -467,31 +527,27 @@ fun FrostedBlurBackingLayer(
     modifier: Modifier = Modifier,
     blurRadius: Dp = 22.dp,
     tintColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    accentColor: Color = MaterialTheme.colorScheme.primaryContainer
+    accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
     if (mode == BlurRenderMode.NONE) return
 
-    val frostedBrush = remember(tintColor, accentColor, mode) {
-        val accentAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.22f else 0.14f
-        val tintAlpha = if (mode == BlurRenderMode.RENDER_EFFECT_BLUR) 0.86f else 0.92f
-        Brush.linearGradient(
-            colors = listOf(
-                accentColor.copy(alpha = accentAlpha),
-                tintColor.copy(alpha = tintAlpha)
-            )
-        )
+    val fillColor = remember(tintColor, accentColor) {
+        resolveUnifiedGlassBase(
+            surfaceContainerHigh = tintColor,
+            primary = accentColor
+        ).copy(alpha = CadenceGlassTokens.SURFACE_ALPHA_BLUR)
     }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(frostedBrush)
+            .background(fillColor)
     )
 }
 
 /**
  * Resolves modal bottom sheet container color based on the active [BlurRenderMode].
- * Preserves readable contrast while softening sheet chrome when Blur Effects are ON.
+ * Always `>= 0.94f` opacity when Blur is ON and solid `1.0f` when Blur is OFF or Performance Mode is ON.
  */
 @Composable
 fun rememberBlurredSheetContainerColor(
@@ -508,20 +564,21 @@ fun rememberBlurredSheetContainerColor(
 
 /**
  * Pure helper mapping [BlurRenderMode] to modal bottom sheet container alpha.
- * Keeps Android 12+ (`RENDER_EFFECT_BLUR`) more translucent than the Android 7–11 tint fallback.
+ * Enforces solid `1.0f` when [BlurRenderMode.NONE] and `>= 0.94f` opacity when Blur is ON
+ * (`0.94f` on Android 12+, `0.96f` on Android 7–11).
  */
 fun resolveSheetContainerColor(
     baseColor: Color,
     mode: BlurRenderMode
 ): Color = when (mode) {
-    BlurRenderMode.NONE -> baseColor
-    BlurRenderMode.TINT_FALLBACK -> baseColor.copy(alpha = 0.90f)
-    BlurRenderMode.RENDER_EFFECT_BLUR -> baseColor.copy(alpha = 0.78f)
+    BlurRenderMode.NONE -> baseColor.copy(alpha = CadenceGlassTokens.SHEET_ALPHA_SOLID)
+    BlurRenderMode.TINT_FALLBACK -> baseColor.copy(alpha = CadenceGlassTokens.SHEET_ALPHA_FALLBACK)
+    BlurRenderMode.RENDER_EFFECT_BLUR -> baseColor.copy(alpha = CadenceGlassTokens.SHEET_ALPHA_BLUR)
 }
 
 /**
- * Wraps sheet content with an optional frosted blurred accent backing strictly behind
- * unblurred text and controls. Zero overhead when blur is OFF or in Performance Mode.
+ * Wraps sheet content with an optional unified glass backing strictly behind unblurred
+ * text and controls. Zero overhead when blur is OFF or in Performance Mode.
  */
 @Composable
 fun BlurredSheetContentBox(
@@ -541,11 +598,12 @@ fun BlurredSheetContentBox(
             shape = shape,
             mode = mode,
             blurRadius = 26.dp,
-            tintColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            accentColor = MaterialTheme.colorScheme.primaryContainer,
+            tintColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.matchParentSize()
         )
         content()
     }
 }
+
 

@@ -1,9 +1,15 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,7 +19,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +73,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -79,6 +91,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,7 +128,8 @@ import com.example.ui.components.LyricsBlurredArtworkBackdrop
 import com.example.ui.components.WavyExpressiveSlider
 import com.example.ui.components.rememberBlurredSheetContainerColor
 import com.example.ui.components.resolveBlurRenderMode
-import com.example.ui.components.resolveFrostedSurfaceColor
+import com.example.ui.components.resolveUnifiedGlassBorderColor
+import com.example.ui.components.resolveUnifiedGlassSurfaceColor
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.player.NowPlayingUiState
 import com.example.ui.player.SleepTimerState
@@ -123,6 +137,7 @@ import com.example.ui.theme.CadenceRadii
 import com.example.ui.theme.CadenceShapes
 import com.example.ui.theme.LocalPerformanceMode
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.ensureReadableContrast
 import com.example.ui.theme.opaqueOver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +145,84 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val DefaultLyricsFlow: StateFlow<LyricsUiState> = MutableStateFlow(LyricsUiState.Idle)
+private val DefaultStatusProgressFlow: StateFlow<PlaybackProgress> = MutableStateFlow(PlaybackProgress())
+private val DefaultStatusSleepTimerFlow: StateFlow<SleepTimerState> = MutableStateFlow(SleepTimerState())
+
+internal const val STATUS_PILL_NEXT_PREVIEW_WINDOW_MS = 15_000L
+internal const val STATUS_PILL_SLEEP_COUNTDOWN_WINDOW_MS = 59_999L
+
+internal enum class StatusPillSecondaryKind {
+    LOADING,
+    SLEEP_TIMER_SECONDS,
+    NEXT_TRACK,
+    SOURCE
+}
+
+@Immutable
+internal data class StatusPillSecondaryState(
+    val kind: StatusPillSecondaryKind,
+    val sourceText: String = "",
+    val sleepSecondsRemaining: Int = 0,
+    val nextTrackTitle: String = ""
+)
+
+internal fun resolveUpcomingTrackTitle(
+    queueTracks: List<Track>,
+    currentQueueIndex: Int,
+    repeatMode: RepeatMode
+): String? {
+    if (queueTracks.isEmpty() || repeatMode == RepeatMode.ONE) return null
+    val nextIndex = currentQueueIndex + 1
+    return when {
+        nextIndex in queueTracks.indices -> queueTracks[nextIndex].title
+        repeatMode == RepeatMode.ALL && queueTracks.size > 1 -> queueTracks[0].title
+        else -> null
+    }
+}
+
+internal fun resolveStatusPillSecondaryState(
+    hasTrack: Boolean,
+    isPreparing: Boolean,
+    sleepRemainingMs: Long?,
+    positionMs: Long,
+    durationMs: Long,
+    nextTrackTitle: String?,
+    queueSourceLabel: String,
+    fallbackSourceLabel: String
+): StatusPillSecondaryState {
+    if (!hasTrack) {
+        return StatusPillSecondaryState(
+            kind = StatusPillSecondaryKind.SOURCE,
+            sourceText = fallbackSourceLabel.trim()
+        )
+    }
+    if (isPreparing) {
+        return StatusPillSecondaryState(kind = StatusPillSecondaryKind.LOADING)
+    }
+    if (sleepRemainingMs != null && sleepRemainingMs in 1L..STATUS_PILL_SLEEP_COUNTDOWN_WINDOW_MS) {
+        val seconds = ((sleepRemainingMs + 999L) / 1000L).toInt().coerceIn(1, 59)
+        return StatusPillSecondaryState(
+            kind = StatusPillSecondaryKind.SLEEP_TIMER_SECONDS,
+            sleepSecondsRemaining = seconds
+        )
+    }
+    val safeNextTitle = nextTrackTitle?.trim().orEmpty()
+    if (safeNextTitle.isNotEmpty() && durationMs > 0L) {
+        val remainingMs = durationMs - positionMs.coerceAtLeast(0L)
+        if (remainingMs in 1L..STATUS_PILL_NEXT_PREVIEW_WINDOW_MS) {
+            return StatusPillSecondaryState(
+                kind = StatusPillSecondaryKind.NEXT_TRACK,
+                nextTrackTitle = safeNextTitle
+            )
+        }
+    }
+    val resolvedSource = queueSourceLabel.trim()
+        .ifEmpty { fallbackSourceLabel.trim() }
+    return StatusPillSecondaryState(
+        kind = StatusPillSecondaryKind.SOURCE,
+        sourceText = resolvedSource
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -273,6 +366,16 @@ fun NowPlayingScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        val nextTrackTitle = remember(uiState.queueTracks, uiState.currentQueueIndex, uiState.repeatMode) {
+                            resolveUpcomingTrackTitle(
+                                queueTracks = uiState.queueTracks,
+                                currentQueueIndex = uiState.currentQueueIndex,
+                                repeatMode = uiState.repeatMode
+                            )
+                        }
+                        val fallbackSourceLabel = uiState.queueSourceLabel
+                            .ifBlank { currentTrack.album }
+                            .ifBlank { stringResource(R.string.queue_source_default) }
                         NowPlayingTopBar(
                             hasTrack = true,
                             isPlaying = uiState.isPlaying,
@@ -281,6 +384,12 @@ fun NowPlayingScreen(
                             onCollapse = onCollapse,
                             onOpenAudioOutput = openAudioOutput,
                             onOpenQueue = openQueue,
+                            progressFlow = progressFlow,
+                            sleepTimerFlow = sleepTimerFlow,
+                            fallbackDurationMs = currentTrack.durationMs,
+                            nextTrackTitle = nextTrackTitle,
+                            queueSourceLabel = uiState.queueSourceLabel,
+                            fallbackSourceLabel = fallbackSourceLabel,
                             modifier = dismissDragModifier
                         )
                         TrackIdentityBlock(
@@ -327,6 +436,16 @@ fun NowPlayingScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     NowPlayingDragHandle(modifier = dismissDragModifier)
+                    val nextTrackTitle = remember(uiState.queueTracks, uiState.currentQueueIndex, uiState.repeatMode) {
+                        resolveUpcomingTrackTitle(
+                            queueTracks = uiState.queueTracks,
+                            currentQueueIndex = uiState.currentQueueIndex,
+                            repeatMode = uiState.repeatMode
+                        )
+                    }
+                    val fallbackSourceLabel = uiState.queueSourceLabel
+                        .ifBlank { currentTrack.album }
+                        .ifBlank { stringResource(R.string.queue_source_default) }
                     NowPlayingTopBar(
                         hasTrack = true,
                         isPlaying = uiState.isPlaying,
@@ -335,6 +454,12 @@ fun NowPlayingScreen(
                         onCollapse = onCollapse,
                         onOpenAudioOutput = openAudioOutput,
                         onOpenQueue = openQueue,
+                        progressFlow = progressFlow,
+                        sleepTimerFlow = sleepTimerFlow,
+                        fallbackDurationMs = currentTrack.durationMs,
+                        nextTrackTitle = nextTrackTitle,
+                        queueSourceLabel = uiState.queueSourceLabel,
+                        fallbackSourceLabel = fallbackSourceLabel,
                         modifier = dismissDragModifier
                     )
                 }
@@ -403,6 +528,16 @@ fun NowPlayingScreen(
                 // Swipe-down gesture attached strictly to Drag Handle, Top Header & Artwork Area (never the seek bar)
                 NowPlayingDragHandle(modifier = dismissDragModifier)
 
+                val nextTrackTitle = remember(uiState.queueTracks, uiState.currentQueueIndex, uiState.repeatMode) {
+                    resolveUpcomingTrackTitle(
+                        queueTracks = uiState.queueTracks,
+                        currentQueueIndex = uiState.currentQueueIndex,
+                        repeatMode = uiState.repeatMode
+                    )
+                }
+                val fallbackSourceLabel = uiState.queueSourceLabel
+                    .ifBlank { currentTrack.album }
+                    .ifBlank { stringResource(R.string.queue_source_default) }
                 NowPlayingTopBar(
                     hasTrack = true,
                     isPlaying = uiState.isPlaying,
@@ -411,6 +546,12 @@ fun NowPlayingScreen(
                     onCollapse = onCollapse,
                     onOpenAudioOutput = openAudioOutput,
                     onOpenQueue = openQueue,
+                    progressFlow = progressFlow,
+                    sleepTimerFlow = sleepTimerFlow,
+                    fallbackDurationMs = currentTrack.durationMs,
+                    nextTrackTitle = nextTrackTitle,
+                    queueSourceLabel = uiState.queueSourceLabel,
+                    fallbackSourceLabel = fallbackSourceLabel,
                     modifier = dismissDragModifier
                 )
 
@@ -541,28 +682,28 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
             sheetState = lyricsSheetState,
-            containerColor = if (blurMode == BlurRenderMode.NONE) sheetBaseColor else Color.Transparent,
+            modifier = Modifier.statusBarsPadding(),
+            containerColor = sheetBaseColor,
+            tonalElevation = 0.dp,
             shape = CadenceShapes.sheetTop,
-            dragHandle = null
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(CadenceShapes.sheetTop)
-                    .then(
-                        if (blurMode == BlurRenderMode.NONE) {
-                            Modifier.background(sheetBaseColor)
-                        } else {
-                            Modifier
-                        }
-                    )
+                    .background(sheetBaseColor)
             ) {
                 LyricsBlurredArtworkBackdrop(
                     artworkUri = currentTrack.artworkPath,
                     blurEnabled = blurEnabled,
                     modifier = Modifier.matchParentSize()
                 )
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -856,16 +997,16 @@ private fun NowPlayingDragHandle(
 }
 
 /**
- * Theme-aware 4-element glassmorphic Now Playing top header (all 4 items equal 42dp height, zero blur):
+ * Theme-aware 4-element glassmorphic Now Playing top header (48dp touch targets, 42dp visuals):
  * - Left group (8dp gap):
- *   1. Standalone 42dp circular minimize chevron (⌄) button
- *   2. Separate 42dp CircleShape status pill (3-bar draw-phase equalizer + "NOW PLAYING" / "PAUSED")
+ *   1. Standalone circular minimize chevron button
+ *   2. Clickable two-line status pill (waveform + playback state / source or priority message)
  * - Right group (8dp gap):
- *   3. 42dp circular Audio Output / Bluetooth switcher
- *   4. 42dp circular Queue button
+ *   3. Circular Audio Output / Bluetooth switcher
+ *   4. Circular Queue button
  */
 @Composable
-private fun NowPlayingTopBar(
+internal fun NowPlayingTopBar(
     hasTrack: Boolean,
     isPlaying: Boolean,
     isPreparing: Boolean,
@@ -873,6 +1014,12 @@ private fun NowPlayingTopBar(
     onCollapse: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenQueue: () -> Unit,
+    progressFlow: StateFlow<PlaybackProgress> = DefaultStatusProgressFlow,
+    sleepTimerFlow: StateFlow<SleepTimerState> = DefaultStatusSleepTimerFlow,
+    fallbackDurationMs: Long = 0L,
+    nextTrackTitle: String? = null,
+    queueSourceLabel: String = "",
+    fallbackSourceLabel: String = "",
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
@@ -881,18 +1028,31 @@ private fun NowPlayingTopBar(
         isPlaying -> stringResource(R.string.now_playing_label)
         else -> stringResource(R.string.status_paused)
     }
+    val resolvedFallbackSource = fallbackSourceLabel.ifBlank { stringResource(R.string.queue_source_default) }
     val blurMode = resolveBlurRenderMode(
         blurEnabled = LocalBlurEffectsEnabled.current,
         performanceMode = LocalPerformanceMode.current
     )
-    val glassSurfaceColor = resolveFrostedSurfaceColor(
-        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
-        background = MaterialTheme.colorScheme.background,
-        mode = blurMode,
-        defaultOpaqueAlpha = 0.96f
+    val colorScheme = MaterialTheme.colorScheme
+    val glassSurfaceColor = resolveUnifiedGlassSurfaceColor(
+        surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+        primary = colorScheme.primary,
+        background = colorScheme.background,
+        mode = blurMode
     )
-    val glassBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    val headerContentTint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+    val glassBorder = BorderStroke(1.dp, resolveUnifiedGlassBorderColor(colorScheme))
+    val headerContentTint = colorScheme.onSurface.copy(alpha = 0.92f)
+    val secondaryContentTint = colorScheme.onSurfaceVariant
+    val effectiveGlassBackground = remember(glassSurfaceColor, colorScheme.background) {
+        glassSurfaceColor.opaqueOver(colorScheme.background, glassSurfaceColor.alpha)
+    }
+    val waveformTint = remember(colorScheme.primary, effectiveGlassBackground) {
+        ensureReadableContrast(
+            preferred = colorScheme.primary,
+            background = effectiveGlassBackground,
+            minRatio = 3.0f
+        )
+    }
 
     Row(
         modifier = modifier
@@ -901,7 +1061,7 @@ private fun NowPlayingTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Group: 42dp Minimize Circle + 8dp gap + separate 42dp Status Pill
+        // Left Group: 42dp Minimize Circle (48dp touch) + 8dp gap + clickable two-line Status Pill (48dp touch)
         Row(
             modifier = Modifier
                 .weight(1f, fill = false)
@@ -916,38 +1076,26 @@ private fun NowPlayingTopBar(
                 testTag = "collapse_now_playing_button"
             )
 
-            Row(
-                modifier = Modifier
-                    .testTag("now_playing_status_pill")
-                    .heightIn(min = 42.dp)
-                    .clip(CircleShape)
-                    .background(glassSurfaceColor, CircleShape)
-                    .border(glassBorder, CircleShape)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AudioPulseBars(
-                    isPlaying = isPlaying,
-                    tint = MaterialTheme.colorScheme.primary,
-                    barHeight = 14.dp,
-                    barCount = 3
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp
-                    ),
-                    color = headerContentTint,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            NowPlayingStatusPill(
+                hasTrack = hasTrack,
+                isPlaying = isPlaying,
+                isPreparing = isPreparing,
+                statusText = statusText,
+                progressFlow = progressFlow,
+                sleepTimerFlow = sleepTimerFlow,
+                fallbackDurationMs = fallbackDurationMs,
+                nextTrackTitle = nextTrackTitle,
+                queueSourceLabel = queueSourceLabel,
+                fallbackSourceLabel = resolvedFallbackSource,
+                glassSurfaceColor = glassSurfaceColor,
+                glassBorder = glassBorder,
+                primaryTextColor = headerContentTint,
+                secondaryTextColor = secondaryContentTint,
+                waveformTint = waveformTint
+            )
         }
 
-        // Right Group: 42dp Audio Output Circle + 8dp gap + 42dp Queue Circle
+        // Right Group: Audio Output Circle + 8dp gap + Queue Circle
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -972,6 +1120,207 @@ private fun NowPlayingTopBar(
 }
 
 @Composable
+private fun NowPlayingStatusPill(
+    hasTrack: Boolean,
+    isPlaying: Boolean,
+    isPreparing: Boolean,
+    statusText: String,
+    progressFlow: StateFlow<PlaybackProgress>,
+    sleepTimerFlow: StateFlow<SleepTimerState>,
+    fallbackDurationMs: Long,
+    nextTrackTitle: String?,
+    queueSourceLabel: String,
+    fallbackSourceLabel: String,
+    glassSurfaceColor: Color,
+    glassBorder: BorderStroke,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    waveformTint: Color,
+    modifier: Modifier = Modifier
+) {
+    val performanceMode = LocalPerformanceMode.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val glowAccent = waveformTint
+    val showPlayingGlow = hasTrack && isPlaying && !isPreparing && !performanceMode
+    val glowPulse = if (showPlayingGlow) {
+        val transition = rememberInfiniteTransition(label = "status_pill_glow")
+        transition.animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "status_pill_glow_pulse"
+        ).value
+    } else {
+        0f
+    }
+    val effectiveBorder = if (showPlayingGlow) {
+        BorderStroke(1.dp, glowAccent.copy(alpha = 0.30f + 0.18f * glowPulse))
+    } else {
+        glassBorder
+    }
+    val glowModifier = if (showPlayingGlow) {
+        val peakAlpha = (if (isDark) 0.36f else 0.26f) * glowPulse
+        Modifier.drawBehind {
+            val spreadX = 14.dp.toPx()
+            val spreadY = 10.dp.toPx()
+            val radiusX = (size.width / 2f) + spreadX
+            val radiusY = (size.height / 2f) + spreadY
+            if (radiusX > 0f && radiusY > 0f) {
+                withTransform({
+                    scale(scaleX = radiusX / radiusY, scaleY = 1f, pivot = center)
+                }) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0.0f to glowAccent.copy(alpha = peakAlpha),
+                            0.48f to glowAccent.copy(alpha = peakAlpha * 0.48f),
+                            0.82f to glowAccent.copy(alpha = peakAlpha * 0.14f),
+                            1.0f to Color.Transparent,
+                            center = center,
+                            radius = radiusY
+                        ),
+                        radius = radiusY,
+                        center = center
+                    )
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag("now_playing_status_pill"),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .testTag("now_playing_status_pill_visual")
+                .heightIn(min = 42.dp)
+                .then(glowModifier)
+                .background(glassSurfaceColor, CircleShape)
+                .border(effectiveBorder, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AudioPulseBars(
+                isPlaying = isPlaying,
+                tint = waveformTint,
+                barHeight = 14.dp,
+                barCount = 3,
+                modifier = Modifier.testTag("now_playing_status_waveform")
+            )
+            Column(
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = primaryTextColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("now_playing_status_line1")
+                )
+                StatusPillSecondaryLine(
+                    hasTrack = hasTrack,
+                    isPreparing = isPreparing,
+                    progressFlow = progressFlow,
+                    sleepTimerFlow = sleepTimerFlow,
+                    fallbackDurationMs = fallbackDurationMs,
+                    nextTrackTitle = nextTrackTitle,
+                    queueSourceLabel = queueSourceLabel,
+                    fallbackSourceLabel = fallbackSourceLabel,
+                    textColor = secondaryTextColor
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Isolated observer for [progressFlow] and [sleepTimerFlow] so 200ms progress updates
+ * and 1s sleep ticks never recompose the waveform, state line, top bar, or screen.
+ */
+@Composable
+private fun StatusPillSecondaryLine(
+    hasTrack: Boolean,
+    isPreparing: Boolean,
+    progressFlow: StateFlow<PlaybackProgress>,
+    sleepTimerFlow: StateFlow<SleepTimerState>,
+    fallbackDurationMs: Long,
+    nextTrackTitle: String?,
+    queueSourceLabel: String,
+    fallbackSourceLabel: String,
+    textColor: Color
+) {
+    val progressState = progressFlow.collectAsStateWithLifecycle()
+    val sleepTimerState = sleepTimerFlow.collectAsStateWithLifecycle()
+    val secondaryState by remember(
+        hasTrack,
+        isPreparing,
+        fallbackDurationMs,
+        nextTrackTitle,
+        queueSourceLabel,
+        fallbackSourceLabel
+    ) {
+        derivedStateOf {
+            val progress = progressState.value
+            val durationMs = progress.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+            resolveStatusPillSecondaryState(
+                hasTrack = hasTrack,
+                isPreparing = isPreparing,
+                sleepRemainingMs = sleepTimerState.value.remainingMs,
+                positionMs = progress.positionMs,
+                durationMs = durationMs,
+                nextTrackTitle = nextTrackTitle,
+                queueSourceLabel = queueSourceLabel,
+                fallbackSourceLabel = fallbackSourceLabel
+            )
+        }
+    }
+
+    val text = when (secondaryState.kind) {
+        StatusPillSecondaryKind.LOADING -> stringResource(R.string.status_loading_source)
+        StatusPillSecondaryKind.SLEEP_TIMER_SECONDS -> stringResource(
+            R.string.status_sleep_timer_seconds,
+            secondaryState.sleepSecondsRemaining
+        )
+        StatusPillSecondaryKind.NEXT_TRACK -> stringResource(
+            R.string.status_next_track,
+            secondaryState.nextTrackTitle
+        )
+        StatusPillSecondaryKind.SOURCE -> secondaryState.sourceText
+    }
+    val useTabular = secondaryState.kind == StatusPillSecondaryKind.SLEEP_TIMER_SECONDS
+
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = if (useTabular) "tnum" else null
+        ),
+        color = textColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("now_playing_status_line2")
+    )
+}
+
+@Composable
 private fun GlassHeaderCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
@@ -983,12 +1332,14 @@ private fun GlassHeaderCircleButton(
         blurEnabled = LocalBlurEffectsEnabled.current,
         performanceMode = LocalPerformanceMode.current
     )
-    val glassFill = resolveFrostedSurfaceColor(
-        surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh,
-        background = MaterialTheme.colorScheme.background,
-        mode = blurMode,
-        defaultOpaqueAlpha = 0.96f
+    val colorScheme = MaterialTheme.colorScheme
+    val glassFill = resolveUnifiedGlassSurfaceColor(
+        surfaceContainerHigh = colorScheme.surfaceContainerHigh,
+        primary = colorScheme.primary,
+        background = colorScheme.background,
+        mode = blurMode
     )
+    val glassBorderColor = resolveUnifiedGlassBorderColor(colorScheme)
     Box(
         modifier = modifier
             .size(48.dp)
@@ -1006,7 +1357,7 @@ private fun GlassHeaderCircleButton(
                 .size(42.dp)
                 .background(glassFill, CircleShape)
                 .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                    BorderStroke(1.dp, glassBorderColor),
                     CircleShape
                 ),
             contentAlignment = Alignment.Center
@@ -1445,6 +1796,9 @@ private fun UtilityPillStrip(
     onMatchMood: () -> Unit
 ) {
     val sleepTimer by sleepTimerFlow.collectAsStateWithLifecycle()
+    val hasCountdown = sleepTimer.option != SleepTimerOption.OFF &&
+        sleepTimer.option != SleepTimerOption.END_OF_TRACK &&
+        sleepTimer.remainingMs != null
     val timerLabel = when {
         sleepTimer.option == SleepTimerOption.OFF -> stringResource(R.string.now_playing_timer)
         sleepTimer.option == SleepTimerOption.END_OF_TRACK -> stringResource(R.string.now_playing_timer_track_end)
@@ -1453,17 +1807,20 @@ private fun UtilityPillStrip(
     }
     val moodMatches = activePalette == suggestedPalette
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val useScroll = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.2f
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val isCompact = maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.2f
+        val pillHorizontalPadding = if (isCompact) 6.dp else 10.dp
+        val iconLabelGap = if (isCompact) 4.dp else 6.dp
+
         Row(
             modifier = Modifier
+                .widthIn(max = 400.dp)
                 .fillMaxWidth()
-                .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .testTag("utility_pill_strip"),
-            horizontalArrangement = Arrangement.spacedBy(
-                10.dp,
-                if (useScroll) Alignment.Start else Alignment.CenterHorizontally
-            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ExpressiveMiniActionPill(
@@ -1471,7 +1828,10 @@ private fun UtilityPillStrip(
                 label = stringResource(R.string.action_lyrics),
                 active = false,
                 onClick = onOpenLyrics,
-                testTag = "lyrics_pill"
+                testTag = "lyrics_pill",
+                modifier = Modifier.weight(1f),
+                horizontalPadding = pillHorizontalPadding,
+                iconLabelGap = iconLabelGap
             )
 
             ExpressiveMiniActionPill(
@@ -1479,7 +1839,11 @@ private fun UtilityPillStrip(
                 label = timerLabel,
                 active = sleepTimer.option != SleepTimerOption.OFF,
                 onClick = onOpenTimer,
-                testTag = "timer_pill"
+                testTag = "timer_pill",
+                modifier = Modifier.weight(1f),
+                useTabularNumerals = hasCountdown,
+                horizontalPadding = pillHorizontalPadding,
+                iconLabelGap = iconLabelGap
             )
 
             ExpressiveMiniActionPill(
@@ -1491,7 +1855,10 @@ private fun UtilityPillStrip(
                 },
                 active = moodMatches,
                 onClick = onMatchMood,
-                testTag = "match_mood_pill"
+                testTag = "match_mood_pill",
+                modifier = Modifier.weight(1f),
+                horizontalPadding = pillHorizontalPadding,
+                iconLabelGap = iconLabelGap
             )
         }
     }
@@ -1503,15 +1870,26 @@ private fun ExpressiveMiniActionPill(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier,
+    useTabularNumerals: Boolean = false,
+    horizontalPadding: Dp = 10.dp,
+    iconLabelGap: Dp = 6.dp
 ) {
     val idlePillColor = MaterialTheme.colorScheme.surfaceContainerHigh.opaqueOver(
         MaterialTheme.colorScheme.background,
         0.88f
     )
+    val baseLabelStyle = MaterialTheme.typography.labelMedium
+    val labelStyle = if (useTabularNumerals) {
+        baseLabelStyle.copy(fontFeatureSettings = "tnum")
+    } else {
+        baseLabelStyle
+    }
     Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        modifier = modifier
+            .height(48.dp)
+            .defaultMinSize(minWidth = 48.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag),
@@ -1529,12 +1907,16 @@ private fun ExpressiveMiniActionPill(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            modifier = Modifier.height(40.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(iconLabelGap, Alignment.CenterHorizontally)
             ) {
                 Icon(
                     imageVector = icon,
@@ -1543,7 +1925,7 @@ private fun ExpressiveMiniActionPill(
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = labelStyle,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis

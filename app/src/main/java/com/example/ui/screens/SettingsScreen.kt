@@ -56,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AudioFocusBehavior
 import com.example.data.AudioSettings
+import com.example.data.PreferencesRepository
 import com.example.data.SavedFolderItem
 import com.example.data.StableList
 import com.example.data.ThemePreferences
@@ -136,6 +138,8 @@ fun SettingsScreen(
     onTogglePauseListeningHistory: (Boolean) -> Unit = {},
     onRefreshMixesNow: () -> Unit = {},
     onResetListeningHistory: () -> Unit = {},
+    displayName: String = "",
+    onChangeDisplayName: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAppearanceScreen by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +151,7 @@ fun SettingsScreen(
     var showFoldersSheet by remember { mutableStateOf(false) }
     var showSuppressedSheet by remember { mutableStateOf(false) }
     var showResetHistoryDialog by remember { mutableStateOf(false) }
+    var showGreetingNameDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val versionName = remember(context) { resolveAppVersionName(context) }
@@ -253,7 +258,9 @@ fun SettingsScreen(
         "cadence", "privacy", "offline", "source", "credits", "info", "media3"
     )
 
-    val hasAnyResults = showAppearanceCard || showAudioCard || showLibraryCard ||
+    val showGreetingName = matches("name", "greeting", "welcome", "personalize", "nickname", "your name", "display name", displayName)
+
+    val hasAnyResults = showAppearanceCard || showGreetingName || showAudioCard || showLibraryCard ||
         showDiscoveryCard || showInterfaceCard || showAboutRow
 
     val modeDisplayLabel = when (themePrefs.appearanceMode) {
@@ -464,6 +471,28 @@ fun SettingsScreen(
                             cardColor = cardColor,
                             onClick = { showAppearanceScreen = true }
                         )
+                    }
+                }
+
+                if (showGreetingName) {
+                    item(key = "bento_greeting_name", contentType = "settings_card") {
+                        Surface(
+                            shape = CadenceShapes.cardLarge,
+                            color = cardColor,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CadenceShapes.cardLarge)
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                BentoNavigationRow(
+                                    icon = CadenceIcons.PersonOutline,
+                                    title = stringResource(R.string.settings_greeting_name_title),
+                                    subtitle = displayName.ifBlank { stringResource(R.string.settings_greeting_name_empty) },
+                                    onClick = { showGreetingNameDialog = true },
+                                    testTag = "settings_greeting_name_row"
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -683,9 +712,19 @@ fun SettingsScreen(
                             1 -> stringResource(R.string.settings_suppressed_count_singular)
                             else -> stringResource(R.string.settings_suppressed_count_plural, suppressedTracks.size)
                         }
+                        var sliderBalance by remember(discoveryBalance) {
+                            mutableFloatStateOf(discoveryBalance.coerceIn(0f, 1f))
+                        }
+                        val (previewFavRatio, previewForgottenRatio) = remember(sliderBalance) {
+                            com.example.data.intelligence.RecommendationCore
+                                .resolveDiscoveryBucketRatios(sliderBalance)
+                        }
+                        val previewFavPct = (previewFavRatio * 100f).toInt()
+                        val previewForgottenPct = (previewForgottenRatio * 100f).toInt()
+                        val previewFreshPct = (100 - previewFavPct - previewForgottenPct).coerceAtLeast(0)
                         val balanceLabel = when {
-                            discoveryBalance <= 0.35f -> stringResource(R.string.smart_balance_familiar)
-                            discoveryBalance >= 0.65f -> stringResource(R.string.smart_balance_fresh)
+                            sliderBalance <= 0.35f -> stringResource(R.string.smart_balance_familiar)
+                            sliderBalance >= 0.65f -> stringResource(R.string.smart_balance_fresh)
                             else -> stringResource(R.string.smart_balance_balanced)
                         }
                         BentoCategorySection(
@@ -744,10 +783,13 @@ fun SettingsScreen(
                                         }
                                     }
                                     Slider(
-                                        value = discoveryBalance.coerceIn(0f, 1f),
+                                        value = sliderBalance,
                                         onValueChange = { raw ->
-                                            val snapped = (raw * 20f).toInt() / 20f
-                                            onChangeDiscoveryBalance(snapped.coerceIn(0f, 1f))
+                                            val snapped = ((raw * 20f).toInt() / 20f).coerceIn(0f, 1f)
+                                            sliderBalance = snapped
+                                        },
+                                        onValueChangeFinished = {
+                                            onChangeDiscoveryBalance(sliderBalance)
                                         },
                                         valueRange = 0f..1f,
                                         modifier = Modifier
@@ -769,6 +811,22 @@ fun SettingsScreen(
                                             color = colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    Text(
+                                        text = stringResource(
+                                            R.string.settings_discovery_balance_preview,
+                                            previewFavPct,
+                                            previewForgottenPct,
+                                            previewFreshPct
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp)
+                                            .testTag("settings_discovery_balance_preview")
+                                    )
                                 }
                                 renderedBefore = true
                             }
@@ -976,6 +1034,14 @@ fun SettingsScreen(
                 }
             },
             modifier = Modifier.testTag("reset_history_dialog")
+        )
+    }
+
+    if (showGreetingNameDialog) {
+        GreetingNameSheet(
+            currentName = displayName,
+            onSave = onChangeDisplayName,
+            onDismiss = { showGreetingNameDialog = false }
         )
     }
 }

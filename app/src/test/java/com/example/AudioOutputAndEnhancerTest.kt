@@ -63,14 +63,34 @@ class AudioOutputAndEnhancerTest {
 
     @OptIn(UnstableApi::class)
     @Test
-    fun floatOutputRenderersFactory_buildsDefaultAudioSinkWithFloatEnabled() {
+    fun floatOutputRenderersFactory_enablesFloatOutputAndAudioTrackPlaybackParams() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val factory = FloatOutputRenderersFactory(app)
         val sink = factory.createAudioSinkForTesting(
             context = app,
-            enableAudioTrackPlaybackParams = true
+            enableAudioTrackPlaybackParams = false
         )
         assertTrue(sink is DefaultAudioSink)
+        val defaultSink = sink as DefaultAudioSink
+
+        val floatField = DefaultAudioSink::class.java.getDeclaredField("enableFloatOutput").apply {
+            isAccessible = true
+        }
+        val playbackParamsField = DefaultAudioSink::class.java.getDeclaredField("preferAudioTrackPlaybackParams").apply {
+            isAccessible = true
+        }
+        assertTrue(
+            "Float output must remain enabled for 24/32-bit headroom",
+            floatField.getBoolean(defaultSink)
+        )
+        assertTrue(
+            "AudioTrack playback params must be enabled so 24/32-bit tracks honor playback speed",
+            playbackParamsField.getBoolean(defaultSink)
+        )
+
+        val speedParams = androidx.media3.common.PlaybackParameters(1.5f)
+        defaultSink.playbackParameters = speedParams
+        assertEquals(1.5f, defaultSink.playbackParameters.speed, 0.001f)
     }
 
     @Test

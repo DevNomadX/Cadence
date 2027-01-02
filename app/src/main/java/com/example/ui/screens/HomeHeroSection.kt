@@ -74,7 +74,9 @@ import com.example.data.AudioQualityTier
 import com.example.data.Track
 import com.example.data.formatDuration
 import com.example.playback.PlaybackProgress
+import com.example.ui.components.AudioQualityBadgeStyle
 import com.example.ui.components.ExpressiveArtworkFrame
+import com.example.ui.components.UnifiedAudioQualityBadge
 import com.example.ui.icons.CadenceIcons
 import com.example.ui.theme.CadenceBorders
 import com.example.ui.theme.CadenceShapes
@@ -128,17 +130,16 @@ internal fun resolveHomeHeroColors(colorScheme: ColorScheme): HomeHeroColors {
 }
 
 /**
- * Resolves the Hero card's compact Hi-Fi quality tier badge from real track audio metadata.
- * Displays "LOSSLESS" for lossless/24-bit/Hi-Res formats (FLAC, ALAC, WAV, PCM, >48 kHz),
- * "AAC" for AAC/M4A streams, and "HI-FI" for high-bitrate/standard audio (never raw "MP3").
+ * Resolves the Hero card's compact audio quality tier label from real track audio metadata.
+ * Displays "HI-RES" for 24-bit/>48 kHz lossless masters, "LOSSLESS" for CD-quality lossless formats,
+ * "320" for 320 kbps lossy tracks (never labeled lossless), and "AAC" for non-320 AAC/M4A streams.
  */
 internal fun resolveHomeHeroFormatBadge(track: Track, fallbackHiFi: String = "HI-FI"): String {
     val spec = track.resolveAudioQualitySpec()
     return when {
-        track.isLosslessFormat ||
-            track.isHiRes ||
-            spec?.tier == AudioQualityTier.HI_RES ||
-            spec?.tier == AudioQualityTier.LOSSLESS -> "LOSSLESS"
+        track.isHiRes || spec?.tier == AudioQualityTier.HI_RES -> "HI-RES"
+        track.isLosslessFormat || spec?.tier == AudioQualityTier.LOSSLESS -> "LOSSLESS"
+        track.bitrateKbps >= 320 -> "320"
         track.resolvedCodec == "AAC" -> "AAC"
         else -> fallbackHiFi.ifBlank { "HI-FI" }
     }
@@ -148,7 +149,7 @@ internal fun resolveHomeHeroFormatBadge(track: Track, fallbackHiFi: String = "HI
  * Split-Row Editorial Hero Now Playing Card for HomeScreen:
  * - Card container: 28.dp expressive theme-tinted `primaryContainer.opaqueOver(surfaceContainer, 0.72f)`
  *   with subtle `0.75.dp` `primary.copy(alpha = 0.22f)` border.
- * - Top row: Optional compact HI-FI pill (lossless/hi-res only) directly above Bricolage Grotesque Title
+ * - Top row: Optional compact unified audio quality pill (HI-RES / LOSSLESS / quiet 320) directly above Bricolage Grotesque Title
  *   + Plus Jakarta Sans Artist on top-left; 80.dp artwork clipped to the user's active ExpressiveArtworkShape on top-right.
  * - Bottom row: Isolated draw-phase wavy progress bar + JetBrains Mono timestamps on bottom-left;
  *   single expressive 48.dp rounded-squircle (`15.dp` corners) Play/Pause button on bottom-right.
@@ -166,11 +167,7 @@ internal fun HomeJumpBackInHeroCard(
     onSeek: (Float) -> Unit
 ) {
     val isLowEndMode = LocalPerformanceMode.current
-    val showHiFiBadge = track.isLosslessFormat || track.isHiRes
-    val hiFiBadgeLabel = resolveHomeHeroFormatBadge(
-        track = track,
-        fallbackHiFi = stringResource(R.string.badge_hifi_short)
-    )
+    val showHiFiBadge = track.isHiFi
 
     val playInteraction = remember { MutableInteractionSource() }
     val isPlayPressed by playInteraction.collectIsPressedAsState()
@@ -212,38 +209,12 @@ internal fun HomeJumpBackInHeroCard(
                             .padding(end = 12.dp)
                     ) {
                         if (showHiFiBadge) {
-                            Surface(
-                                shape = CircleShape,
-                                color = heroColors.hifiPillContainer,
-                                modifier = Modifier
-                                    .heightIn(min = 22.dp)
-                                    .testTag("home_hero_hifi_badge")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = CadenceIcons.GraphicEq,
-                                        contentDescription = null,
-                                        tint = heroColors.hifiPillText,
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .testTag("home_hero_hifi_icon")
-                                    )
-                                    Text(
-                                        text = hiFiBadgeLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            lineHeight = 12.sp
-                                        ),
-                                        color = heroColors.hifiPillText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
+                            UnifiedAudioQualityBadge(
+                                track = track,
+                                style = AudioQualityBadgeStyle.HERO,
+                                backgroundBehind = heroColors.cardSurface,
+                                modifier = Modifier.testTag("home_hero_hifi_badge")
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
 

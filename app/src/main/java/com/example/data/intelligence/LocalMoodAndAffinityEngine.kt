@@ -96,7 +96,8 @@ data class MoodSmartPlaylist(
     val title: String,
     val subtitle: String,
     val tracks: StableList<Track>,
-    val totalMatchCount: Int
+    val totalMatchCount: Int,
+    val collectionId: String = mood.id
 )
 
 /**
@@ -596,7 +597,8 @@ object LocalMoodAndAffinityEngine {
         maxTracksPerMood: Int = RecommendationCore.SESSION_SNAPSHOT_MAX_SIZE,
         signals: List<PlaybackSignal> = emptyList(),
         historyProfile: ListeningHistoryProfile? = null,
-        feedbackPenalties: Map<String, Float> = emptyMap()
+        feedbackPenalties: Map<String, Float> = emptyMap(),
+        discoveryBalance: Float = 0.5f
     ): List<MoodSmartPlaylist> {
         val clean = tracks.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (clean.isEmpty()) return emptyList()
@@ -608,7 +610,8 @@ object LocalMoodAndAffinityEngine {
             timeOfDay = TimeOfDayCategory.fromHour(localHourOfDay),
             maxTracksPerMood = maxTracksPerMood,
             historyProfile = historyProfile,
-            feedbackPenalties = feedbackPenalties
+            feedbackPenalties = feedbackPenalties,
+            discoveryBalance = discoveryBalance
         )
     }
 
