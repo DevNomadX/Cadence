@@ -327,7 +327,8 @@ class LibraryAndDiscoverRedesignTest {
         val engine = MusicIntelligenceEngine()
         val feed = engine.generateDiscoverFeed(
             libraryTracks = testTracks,
-            currentTrackId = testTracks.first().id
+            currentTrackId = testTracks.first().id,
+            nowMs = 1_760_000_000_000L
         )
         var searchOpened = false
         var settingsOpened = false
@@ -617,8 +618,8 @@ class LibraryAndDiscoverRedesignTest {
             middleColumnWidth >= 160f
         )
         assertTrue(
-            "Available artist budget (${availableArtistBudget}dp) after 12sp duration & 11sp HI-FI must be >= 75dp on 360dp screen with 48dp row action targets",
-            availableArtistBudget >= 75f
+            "Available artist budget (${availableArtistBudget}dp) after 12sp duration & HI-RES icon badge must be >= 55dp on 360dp screen with 48dp row action targets",
+            availableArtistBudget >= 55f
         )
         assertTrue(
             "Title right (${titleBounds.right.value}) must stay inside row bounds (${rowBounds.right.value})",

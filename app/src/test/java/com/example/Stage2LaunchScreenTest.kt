@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
@@ -146,22 +147,26 @@ class Stage2LaunchScreenTest {
             .commit()
 
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
-        val activity = controller.get()
-        val windowBg = activity.window.decorView.background as? ColorDrawable
-        assertNotNull("Expected solid ColorDrawable window background after handoff", windowBg)
-        assertTrue(
-            "Expected light window background when user chose AppearanceMode.LIGHT",
-            ColorUtils.calculateLuminance(windowBg!!.color) > 0.8
-        )
-        assertEquals(
-            Configuration.UI_MODE_NIGHT_YES,
-            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        )
-        // Verify PreferencesRepository snapshot still matches
-        assertEquals(
-            AppearanceMode.LIGHT,
-            PreferencesRepository.readStartupThemeSnapshot(context).appearanceMode
-        )
-        controller.destroy()
+        try {
+            val activity = controller.get()
+            val windowBg = activity.window.decorView.background as? ColorDrawable
+            assertNotNull("Expected solid ColorDrawable window background after handoff", windowBg)
+            assertTrue(
+                "Expected light window background when user chose AppearanceMode.LIGHT",
+                ColorUtils.calculateLuminance(windowBg!!.color) > 0.8
+            )
+            assertEquals(
+                Configuration.UI_MODE_NIGHT_YES,
+                context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            )
+            // Verify PreferencesRepository snapshot still matches
+            assertEquals(
+                AppearanceMode.LIGHT,
+                PreferencesRepository.readStartupThemeSnapshot(context).appearanceMode
+            )
+        } finally {
+            controller.destroy()
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
     }
 }

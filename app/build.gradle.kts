@@ -75,7 +75,7 @@ android {
       all {
         it.maxHeapSize = "2048m"
         it.maxParallelForks = 1
-        it.forkEvery = 0
+        it.forkEvery = 15
         it.jvmArgs(
           "-Djava.awt.headless=true",
           "--add-opens=java.base/java.lang=ALL-UNNAMED",
